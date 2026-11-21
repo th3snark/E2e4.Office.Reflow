@@ -26,6 +26,16 @@ public sealed class ReflowSettings
     /// <summary>How old a Graph job folder must be before the clean-up deletes it. Well above the longest job.</summary>
     public TimeSpan GraphFolderAge { get; set; } = TimeSpan.FromHours(1);
 
+    /// <summary>The Entra tenant: the issuer of callers' tokens, and where the On-Behalf-Of exchange happens.</summary>
+    public string? TenantId { get; set; }
+
+    /// <summary>
+    /// The client id of the API app registration that callers get tokens for (scope <c>api://{id}/access_as_user</c>). The host
+    /// validates those tokens and exchanges them On-Behalf-Of the caller for Graph, which the Excel API needs: it does not accept app
+    /// identities. Null when recalculation is not offered by this host.
+    /// </summary>
+    public string? ApiClientId { get; set; }
+
     /// <summary>The client id of a user-assigned managed identity for Graph; null for the app's system-assigned identity.</summary>
     public string? ManagedIdentityClientId { get; set; }
 

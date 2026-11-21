@@ -1,8 +1,13 @@
+using Azure.Core;
+using Azure.Identity;
+
+using E2e4.Office.Reflow.Functions.Auth;
 using E2e4.Office.Reflow.Functions.Jobs;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
+using Microsoft.Extensions.Logging;
 
 namespace E2e4.Office.Reflow.Functions;
 
@@ -16,22 +21,33 @@ namespace E2e4.Office.Reflow.Functions;
 /// <item><c>GET /api/jobs/{id}</c>: the status.</item>
 /// <item><c>GET /api/jobs/{id}/result</c>: the result file once the job has succeeded; 409 Conflict before then.</item>
 /// </list>
-/// The work happens in <see cref="WorkerFunctions.ProcessJobAsync"/> rather than here, because an HTTP response must come within 230
-/// seconds and a reflow can take longer.
+/// Word jobs run in <see cref="WorkerFunctions.ProcessJobAsync"/> rather than here, because an HTTP response must come within 230
+/// seconds and a reflow can take longer. A recalc runs here, in the request, with the caller's own sign-in
+/// (<see cref="RecalcAuthentication"/>): the Excel API does not accept app identities, and running it here means the caller's token
+/// is never stored. Its status is already final when the 202 comes back.
 /// </remarks>
-public sealed class JobFunctions
+public sealed partial class JobFunctions
 {
     public const string QueueName = "reflow-jobs";
 
     private readonly IJobStore _store;
     private readonly TimeProvider _time;
+    private readonly RecalcAuthentication _recalcAuthentication;
+    private readonly IUserRecalculator _recalculator;
+    private readonly ILogger<JobFunctions> _logger;
 
-    public JobFunctions(IJobStore store, TimeProvider time)
+    public JobFunctions(IJobStore store, TimeProvider time, RecalcAuthentication recalcAuthentication, IUserRecalculator recalculator, ILogger<JobFunctions> logger)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(recalcAuthentication);
+        ArgumentNullException.ThrowIfNull(recalculator);
+        ArgumentNullException.ThrowIfNull(logger);
         _store = store;
         _time = time;
+        _recalcAuthentication = recalcAuthentication;
+        _recalculator = recalculator;
+        _logger = logger;
     }
 
     [Function("SubmitJob")]
@@ -45,7 +61,21 @@ public sealed class JobFunctions
             return new SubmitJobOutput { Response = Problem(error.StatusCode, error.Message) };
         }
 
-        byte[]? body = await ReadBodyAsync(request, job!.MaximumSize, cancellationToken);
+        TokenCredential? userCredential = null;
+        if (job!.Operation == JobOperation.Recalc)
+        {
+            (userCredential, error) = await _recalcAuthentication.AuthenticateAsync(request.Headers.Authorization.FirstOrDefault(), cancellationToken);
+            if (error != null)
+            {
+                if (error.StatusCode == StatusCodes.Status401Unauthorized)
+                {
+                    request.HttpContext.Response.Headers.WWWAuthenticate = "Bearer";
+                }
+                return new SubmitJobOutput { Response = Problem(error.StatusCode, error.Message) };
+            }
+        }
+
+        byte[]? body = await ReadBodyAsync(request, job.MaximumSize, cancellationToken);
         if (body == null)
         {
             return new SubmitJobOutput { Response = Problem(StatusCodes.Status413PayloadTooLarge, job.TooLargeMessage()) };
@@ -62,19 +92,55 @@ public sealed class JobFunctions
             Operation = job.Operation,
             FileName = job.FileName,
             ResultFileName = job.ResultFileName,
-            State = JobState.Queued,
+            State = userCredential == null ? JobState.Queued : JobState.Running,
             Created = now,
             Updated = now,
+            Attempts = userCredential == null ? 0 : 1,
         };
         await _store.CreateAsync(status, body, cancellationToken);
+        if (userCredential != null)
+        {
+            status = await RecalculateAsync(status, body, userCredential, cancellationToken);
+        }
 
         request.HttpContext.Response.Headers.Location = StatusUrl(request, status.Id);
         return new SubmitJobOutput
         {
-            Message = new JobMessage(status.Id),
+            Message = userCredential == null ? new JobMessage(status.Id) : null,
             Response = new JsonResult(status, JobJson.Options) { StatusCode = StatusCodes.Status202Accepted },
         };
     }
+
+    private async Task<JobStatus> RecalculateAsync(JobStatus status, byte[] workbook, TokenCredential userCredential, CancellationToken cancellationToken)
+    {
+        try
+        {
+            byte[] result = await _recalculator.RecalculateAsync(workbook, status.FileName, userCredential, cancellationToken);
+            await _store.WriteResultAsync(status.Id, result, cancellationToken);
+            status = status with { State = JobState.Succeeded, Updated = _time.GetUtcNow() };
+            LogRecalculated(status.Id);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            //A ReflowException says what Graph refused, which the caller can act on; anything else is for the logs.
+            string message = e switch
+            {
+                ReflowException => e.Message,
+                AuthenticationFailedException => "The sign-in could not be exchanged for Microsoft Graph access on your behalf.",
+                _ => "The job failed unexpectedly; the function app's logs have the details.",
+            };
+            status = status with { State = JobState.Failed, Updated = _time.GetUtcNow(), Error = message };
+            LogRecalcFailed(e, status.Id);
+        }
+        await _store.SetStatusAsync(status, CancellationToken.None);
+        return status;
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {Id} (Recalc) succeeded in the request.")]
+    private partial void LogRecalculated(string id);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {Id} (Recalc) failed in the request.")]
+    private partial void LogRecalcFailed(Exception exception, string id);
 
     [Function("GetJob")]
     public async Task<IActionResult> GetJobAsync(

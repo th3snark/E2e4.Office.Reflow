@@ -19,14 +19,16 @@ An experiment. Nothing is published or deployed.
 | Excel recalculation (`ExcelRecalculator`): persistent workbook session, full calculation, saved cached values | Done: unit-tested, and checked against Graph (stale `0`s became 6, 11 and 60, across sheets) |
 | Azure Functions host (`src/E2e4.Office.Reflow.Functions`): jobs over HTTP, a queue worker, clean-up timer | Done: unit-tested, and run locally (Core Tools 4.17, Azurite) against Graph: docx, pdf (TOC 1, 3, 8, 10) and recalc jobs, error answers and the clean-up. Not deployed |
 | Bicep (`infra/main.bicep`) and the Graph grant (`infra/Grant-GraphSite.ps1`) | Deployed to `rg-e2e4-office-reflow` (UK South); identity granted `Sites.Selected` and one site |
-| Running in Azure | `docx` and `pdf` jobs work (about 6 seconds each; job folders deleted; logs reach Application Insights). **`recalc` cannot work there**: see Limits |
+| Running in Azure | `docx` and `pdf` jobs work (about 6 seconds each; job folders deleted; logs reach Application Insights) |
+| `recalc` in Azure, On-Behalf-Of the caller (`Auth/`, `infra/Register-ReflowApi.ps1`) | Built and unit-tested; the API app registration is not yet created, so not yet run |
 
 ## Limits
 
 - Graph converts files of up to **2 MB** to PDF. Workbooks for recalculation are uploaded in one request (up to 250 MB).
 - **The Excel API needs a signed-in user.** `workbook: createSession` supports delegated permissions only ("Application: Not
   supported"), so the hosted service, which signs in as its managed identity, gets `403 AccessDenied: Could not obtain a WAC access
-  token`. Recalculation works from the demo (and from the host run locally with `Reflow__DeveloperClientId`), where a person signs in.
+  token`. So the host runs recalc as the caller: callers send a bearer token for the API app registration, and the host exchanges
+  it On-Behalf-Of them (see Service). The workbook passes through the caller's own OneDrive, which they must have.
 - The document is stored briefly in a OneDrive or SharePoint drive while it is converted. Each job uses its own folder, which is deleted
   afterwards.
 
@@ -58,7 +60,13 @@ longer. Every call needs a function key (`x-functions-key` header).
 | `GET /api/jobs/{id}/result` | The result file once the job has succeeded; `409` before then |
 
 `pdf` reflows a Word document before converting it, so its body fields are right in the PDF; other formats Graph converts are converted
-as they are. A queue-triggered function does the work (3 attempts; Graph's 4xx answers fail a job at once), and a timer deletes jobs after a
+as they are.
+
+`recalc` also needs `Authorization: Bearer <token>`, a token for `api://<apiClientId>/access_as_user`. The Excel API accepts only
+delegated permissions, so the host checks the token (tenant, audience, scope, signature, expiry) and exchanges it On-Behalf-Of the
+caller for Graph. The exchange proves the API app's identity with the function app's managed identity (a federated identity
+credential), so there is still no secret. It runs in the request rather than from the queue, so the caller's token is never stored;
+the 202's status is already final. Without an API app registration configured, the host answers `501`. A queue-triggered function does the work (3 attempts; Graph's 4xx answers fail a job at once), and a timer deletes jobs after a
 day and any Graph job folder left behind after an hour. Jobs live in the function app's own storage account (container `reflow-jobs`).
 
 In Azure the app signs in to Graph with its managed identity, and `Reflow__Drive` must name the one site's drive it is granted
@@ -97,9 +105,14 @@ az deployment group create --resource-group rg-e2e4-office-reflow --template-fil
    ```
    It reuses an existing `Connect-MgGraph` session. Where the Windows sign-in broker cannot open a window (a background shell),
    connect first with a device code and those scopes, then run it.
-3. Deploy again with the drive it printed, so `Reflow__Drive` is set (every later deployment needs the parameter too):
+3. For recalc, register the API app (single tenant, `access_as_user` scope, the demo's client pre-authorised, admin consent for
+   Graph `Files.ReadWrite`, and a federated credential trusting the managed identity):
    ```
-   az deployment group create --resource-group rg-e2e4-office-reflow --template-file infra/main.bicep --parameters graphDrive=drives/<id>
+   ./infra/Register-ReflowApi.ps1 -PrincipalId <principalId> -ClientAppId <the demo's client id>
+   ```
+   Then deploy again with the drive and the API's client id (every later deployment needs both parameters):
+   ```
+   az deployment group create --resource-group rg-e2e4-office-reflow --template-file infra/main.bicep --parameters graphDrive=drives/<id> apiClientId=<id>
    ```
 4. Publish the code, then get the function key:
    ```
@@ -107,7 +120,8 @@ az deployment group create --resource-group rg-e2e4-office-reflow --template-fil
    func azure functionapp publish func-e2e4-office-reflow
    az functionapp keys list --resource-group rg-e2e4-office-reflow --name func-e2e4-office-reflow --query functionKeys.default
    ```
-5. Try it: `reflow report.docx --pdf report.pdf --service <serviceUrl> --key <key>`.
+5. Try it: `reflow report.docx --pdf report.pdf --service <serviceUrl> --key <key>`, and for a workbook
+   `reflow book.xlsx --recalc out.xlsx --service <serviceUrl> --key <key> --api-scope api://<apiClientId>/access_as_user --client-id <client id> --tenant <tenant id>`.
 
 At low volume the cost should be pennies a month. Flex Consumption bills per execution, with a monthly free grant on on-demand
 instances. Storage is a few MB, and Log Analytics is capped. `az group delete --name rg-e2e4-office-reflow` removes all of it (the

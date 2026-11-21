@@ -10,7 +10,8 @@ internal static class ServiceClient
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(15);
 
-    public static async Task<int> RunAsync(Uri service, string? key, string input, string? docxOutput, string? pdfOutput, string? recalcOutput)
+    //userToken gets a token for the API, sent with recalc jobs; null sends none.
+    public static async Task<int> RunAsync(Uri service, string? key, Func<CancellationToken, Task<string>>? userToken, string input, string? docxOutput, string? pdfOutput, string? recalcOutput)
     {
         using HttpClient http = new() { BaseAddress = service };
         if (!string.IsNullOrWhiteSpace(key))
@@ -23,7 +24,8 @@ internal static class ServiceClient
         (string Operation, string? Output)[] jobs = [("recalc", recalcOutput), ("docx", docxOutput), ("pdf", pdfOutput)];
         foreach ((string operation, string? output) in jobs)
         {
-            if (output != null && !await RunJobAsync(http, operation, file, fileName, output))
+            string? bearer = operation == "recalc" && userToken != null ? await userToken(CancellationToken.None) : null;
+            if (output != null && !await RunJobAsync(http, operation, file, fileName, output, bearer))
             {
                 return 1;
             }
@@ -31,12 +33,17 @@ internal static class ServiceClient
         return 0;
     }
 
-    private static async Task<bool> RunJobAsync(HttpClient http, string operation, byte[] file, string fileName, string output)
+    private static async Task<bool> RunJobAsync(HttpClient http, string operation, byte[] file, string fileName, string output, string? bearer)
     {
         using ByteArrayContent content = new(file);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         string submitPath = "jobs?operation=" + operation + "&fileName=" + Uri.EscapeDataString(fileName);
-        using HttpResponseMessage submitted = await http.PostAsync(new Uri(submitPath, UriKind.Relative), content);
+        using HttpRequestMessage submit = new(HttpMethod.Post, new Uri(submitPath, UriKind.Relative)) { Content = content };
+        if (bearer != null)
+        {
+            submit.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+        }
+        using HttpResponseMessage submitted = await http.SendAsync(submit);
         if (submitted.StatusCode != HttpStatusCode.Accepted || submitted.Headers.Location == null)
         {
             Console.Error.WriteLine(string.Format(CultureInfo.InvariantCulture, "The service refused the {0} job: {1} {2}",

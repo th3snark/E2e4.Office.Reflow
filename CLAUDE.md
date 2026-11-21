@@ -23,14 +23,18 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
 - `src/E2e4.Office.Reflow.Functions/` is the Azure Functions host (isolated worker, `net11.0`, project SDK `Azure.Functions.Sdk`, pinned
   in `global.json`). `JobFunctions` is the HTTP API (submit, status, result); `WorkerFunctions` has the queue worker and the clean-up
   timer. The logic is in `Jobs/`, kept testable: `JobRequest` (validation), `JobRunner` (one attempt, retry or fail),
-  `IJobStore`/`BlobJobStore` (input, status and result blobs), `IReflowOperations`/`GraphReflowOperations`. `Program.cs` wires them up:
+  `IJobStore`/`BlobJobStore` (input, status and result blobs), `IReflowOperations`/`GraphReflowOperations` (Word, queued) and
+  `IUserRecalculator`/`GraphUserRecalculator` (Excel, in the request). The Excel API takes delegated permissions only, so recalc runs
+  as the caller: `Auth/UserTokenValidator` checks their bearer token and `Auth/RecalcAuthentication` picks the credential (On-Behalf-Of
+  the caller, with the managed identity as the app's federated credential; the developer's sign-in locally). `Program.cs` wires them up:
   managed identity for Graph and storage in Azure, a browser sign-in for Graph when `Reflow__DeveloperClientId` is set.
   `Directory.Solution.targets` makes a solution restore run the SDK's post-restore hook (AZFW0108).
 - `demo/E2e4.Office.Reflow.Demo/` is the `reflow` console app. It signs in through the browser (`InteractiveBrowserCredential`) and
   calls the core library in-process, or with `--service` sends jobs to the host (`ServiceClient`).
 - `infra/main.bicep` deploys the host (Flex Consumption, storage with shared keys off, Application Insights with a capped workspace,
   managed identity and its role assignments). `infra/Grant-GraphSite.ps1` grants the identity Graph `Sites.Selected` and one site, and
-  prints the `graphDrive` parameter. Names that the code also uses (the `reflow-jobs` container and queue) must stay in step. Check
+  prints the `graphDrive` parameter. `infra/Register-ReflowApi.ps1` creates the API app registration recalc needs and prints
+  `apiClientId`. Names that the code also uses (the `reflow-jobs` container and queue) must stay in step. Check
   with `az bicep build --file infra/main.bicep` and `az bicep lint`.
 - Still to come: an integration-test project that only runs when a test tenant is configured.
 

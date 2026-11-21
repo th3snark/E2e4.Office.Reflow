@@ -4,6 +4,7 @@ using Azure.Storage.Blobs;
 
 using E2e4.Office.Reflow;
 using E2e4.Office.Reflow.Functions;
+using E2e4.Office.Reflow.Functions.Auth;
 using E2e4.Office.Reflow.Functions.Jobs;
 using E2e4.Office.Reflow.Graph;
 
@@ -23,9 +24,10 @@ builder.Services.AddSingleton(settings);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(new HttpClient());
 builder.Services.AddSingleton<IReflowService>(services => new GraphConverter(services.GetRequiredService<HttpClient>(), graphCredential, graphOptions));
-builder.Services.AddSingleton(services => new ExcelRecalculator(services.GetRequiredService<HttpClient>(), graphCredential, graphOptions));
 builder.Services.AddSingleton(services => new GraphJobCleaner(services.GetRequiredService<HttpClient>(), graphCredential, graphOptions));
 builder.Services.AddSingleton<IReflowOperations, GraphReflowOperations>();
+builder.Services.AddSingleton<IUserRecalculator, GraphUserRecalculator>();
+builder.Services.AddSingleton(Startup.CreateRecalcAuthentication(settings, graphCredential));
 builder.Services.AddSingleton<IJobStore>(new BlobJobStore(Startup.CreateJobContainer(builder.Configuration)));
 builder.Services.AddSingleton<JobRunner>();
 
@@ -53,6 +55,38 @@ internal static class Startup
         return string.IsNullOrWhiteSpace(settings.ManagedIdentityClientId)
             ? new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned)
             : new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(settings.ManagedIdentityClientId));
+    }
+
+    /// <summary>
+    /// How recalc signs in. Locally, with <see cref="ReflowSettings.DeveloperClientId"/>, it uses the developer's browser sign-in. In Azure
+    /// it validates the caller's token for the API app registration and exchanges it On-Behalf-Of the caller. The exchange proves the
+    /// app registration's identity with a token from the app's managed identity (a federated identity credential), so there is no
+    /// client secret or certificate.
+    /// </summary>
+    public static RecalcAuthentication CreateRecalcAuthentication(ReflowSettings settings, TokenCredential graphCredential)
+    {
+        TokenCredential? developer = string.IsNullOrWhiteSpace(settings.DeveloperClientId) ? null : graphCredential;
+        if (string.IsNullOrWhiteSpace(settings.ApiClientId) || string.IsNullOrWhiteSpace(settings.TenantId))
+        {
+            return new RecalcAuthentication(null, _ => throw new InvalidOperationException("No API app registration."), developer, null);
+        }
+
+        string tenantId = settings.TenantId;
+        string apiClientId = settings.ApiClientId;
+        ManagedIdentityCredential identity = string.IsNullOrWhiteSpace(settings.ManagedIdentityClientId)
+            ? new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned)
+            : new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(settings.ManagedIdentityClientId));
+        TokenRequestContext exchange = new(["api://AzureADTokenExchange/.default"]);
+        async Task<string> AssertionAsync(CancellationToken cancellationToken)
+        {
+            return (await identity.GetTokenAsync(exchange, cancellationToken).ConfigureAwait(false)).Token;
+        }
+
+        return new RecalcAuthentication(
+            new UserTokenValidator(tenantId, apiClientId).ValidateAsync,
+            userToken => new OnBehalfOfCredential(tenantId, apiClientId, AssertionAsync, userToken, new OnBehalfOfCredentialOptions()),
+            developer,
+            apiClientId);
     }
 
     /// <summary>

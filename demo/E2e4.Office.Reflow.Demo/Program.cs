@@ -11,7 +11,8 @@ using E2e4.Office.Reflow.Word;
 //--docx fills in the TOC, PAGEREF and body PAGE/NUMPAGES results; --pdf converts (the reflowed document, when --docx is given too).
 //The client and tenant ids can also come from REFLOW_CLIENT_ID and REFLOW_TENANT_ID.
 //--service <base url> [--key <function key>] sends each output as a job to the deployed (or locally running) Functions host instead, and
-//needs no client id; the URL and key can also come from REFLOW_SERVICE_URL and REFLOW_FUNCTION_KEY.
+//needs no client id; the URL and key can also come from REFLOW_SERVICE_URL and REFLOW_FUNCTION_KEY. A --recalc job sent to a host in
+//Azure must carry your sign-in: add --api-scope api://<API app id>/access_as_user (or REFLOW_API_SCOPE) with --client-id.
 
 Dictionary<string, string> options = new(StringComparer.OrdinalIgnoreCase);
 string? input = null;
@@ -43,7 +44,26 @@ string? serviceUrl = options.GetValueOrDefault("service") ?? Environment.GetEnvi
 if (!string.IsNullOrWhiteSpace(serviceUrl))
 {
     string? key = options.GetValueOrDefault("key") ?? Environment.GetEnvironmentVariable("REFLOW_FUNCTION_KEY");
-    return await ServiceClient.RunAsync(new Uri(serviceUrl.TrimEnd('/') + "/"), key, input, docxOutput, pdfOutput, recalcOutput);
+    string? apiScope = options.GetValueOrDefault("api-scope") ?? Environment.GetEnvironmentVariable("REFLOW_API_SCOPE");
+    InteractiveBrowserCredential? signIn = null;
+    if (recalcOutput != null && !string.IsNullOrWhiteSpace(apiScope))
+    {
+        string? signInClientId = options.GetValueOrDefault("client-id") ?? Environment.GetEnvironmentVariable("REFLOW_CLIENT_ID");
+        if (string.IsNullOrWhiteSpace(signInClientId))
+        {
+            return Usage("--api-scope needs --client-id: the app registration you sign in with.");
+        }
+        signIn = new InteractiveBrowserCredential(new InteractiveBrowserCredentialOptions
+        {
+            ClientId = signInClientId,
+            TenantId = options.GetValueOrDefault("tenant") ?? Environment.GetEnvironmentVariable("REFLOW_TENANT_ID"),
+            RedirectUri = new Uri("http://localhost"),
+        });
+    }
+    Func<CancellationToken, Task<string>>? userToken = signIn == null
+        ? null
+        : async cancellationToken => (await signIn.GetTokenAsync(new Azure.Core.TokenRequestContext([apiScope!]), cancellationToken)).Token;
+    return await ServiceClient.RunAsync(new Uri(serviceUrl.TrimEnd('/') + "/"), key, userToken, input, docxOutput, pdfOutput, recalcOutput);
 }
 
 string? clientId = options.GetValueOrDefault("client-id") ?? Environment.GetEnvironmentVariable("REFLOW_CLIENT_ID");
@@ -113,5 +133,6 @@ static int Usage(string? error)
     Console.Error.WriteLine("Usage: reflow <input.docx> [--docx <output.docx>] [--pdf <output.pdf>] --client-id <id> [--tenant <id>] [--drive me/drive|drives/<id>]");
     Console.Error.WriteLine("       reflow <input.xlsx> --recalc <output.xlsx> --client-id <id> [--tenant <id>] [--drive me/drive|drives/<id>]");
     Console.Error.WriteLine("       reflow <input> [--docx|--pdf|--recalc <output>] --service <url, e.g. http://localhost:7071/api> [--key <function key>]");
+    Console.Error.WriteLine("              [--api-scope api://<API app id>/access_as_user --client-id <id> [--tenant <id>]]   (recalc in Azure)");
     return 2;
 }

@@ -29,6 +29,9 @@ param logAnalyticsName string = 'log-e2e4-office-reflow'
 @description('The drive Graph works in, as drives/{drive-id}: the document library of the site the identity is granted. Grant-GraphSite.ps1 prints it. Empty until then; jobs fail until it is set.')
 param graphDrive string = ''
 
+@description('The client id of the API app registration (infra/Register-ReflowApi.ps1) that recalc callers sign in for. Empty: the host refuses recalc, because the Excel API does not accept app identities.')
+param apiClientId string = ''
+
 @description('The most instances each function group may scale out to. Kept low so that Graph does not throttle.')
 @minValue(1)
 @maxValue(1000)
@@ -215,6 +218,14 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
         {
           name: 'Reflow__Drive'
           value: graphDrive
+        }
+        {
+          name: 'Reflow__TenantId'
+          value: subscription().tenantId
+        }
+        {
+          name: 'Reflow__ApiClientId'
+          value: apiClientId
         }
       ]
     }
