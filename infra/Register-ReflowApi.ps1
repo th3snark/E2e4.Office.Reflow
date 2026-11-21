@@ -76,7 +76,7 @@ else {
 $app = Invoke-Az ad app show --id $app.appId -o json | ConvertFrom-Json
 Invoke-Az ad app update --id $app.appId --identifier-uris "api://$($app.appId)" | Out-Null
 
-$scope = @($app.api.oauth2PermissionScopes | Where-Object { $_.value -eq 'access_as_user' })[0]
+$scope = $app.api.oauth2PermissionScopes | Where-Object { $_.value -eq 'access_as_user' } | Select-Object -First 1
 $scopeId = if ($scope) { $scope.id } else { [guid]::NewGuid().ToString() }
 Invoke-GraphPatch "applications/$($app.id)" @{
     api = @{

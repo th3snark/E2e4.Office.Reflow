@@ -20,7 +20,7 @@ An experiment. Nothing is published or deployed.
 | Azure Functions host (`src/E2e4.Office.Reflow.Functions`): jobs over HTTP, a queue worker, clean-up timer | Done: unit-tested, and run locally (Core Tools 4.17, Azurite) against Graph: docx, pdf (TOC 1, 3, 8, 10) and recalc jobs, error answers and the clean-up. Not deployed |
 | Bicep (`infra/main.bicep`) and the Graph grant (`infra/Grant-GraphSite.ps1`) | Deployed to `rg-e2e4-office-reflow` (UK South); identity granted `Sites.Selected` and one site |
 | Running in Azure | `docx` and `pdf` jobs work (about 6 seconds each; job folders deleted; logs reach Application Insights) |
-| `recalc` in Azure, On-Behalf-Of the caller (`Auth/`, `infra/Register-ReflowApi.ps1`) | Built and unit-tested; the API app registration is not yet created, so not yet run |
+| `recalc` in Azure, On-Behalf-Of the caller (`Auth/`, `infra/Register-ReflowApi.ps1`) | Done: run in Azure as a signed-in user (stale `0`s became 6, 11 and 60); no token or a bad one gets `401`. The system-assigned identity works as the federated credential |
 
 ## Limits
 
