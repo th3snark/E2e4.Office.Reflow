@@ -12,6 +12,7 @@
     <File Path="global.json" />
     <File Path="infra/Grant-GraphSite.ps1" />
     <File Path="infra/main.bicep" />
+    <File Path="infra/main.parameters.example.json" />
     <File Path="infra/Register-ReflowApi.ps1" />
     <File Path="README.md" />
   </Folder>

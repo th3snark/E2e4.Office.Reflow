@@ -62,9 +62,6 @@ public sealed class GraphReflowOperations : IReflowOperations
     {
         switch (operation)
         {
-            case JobOperation.Recalc:
-                //Only an older message could still ask for this: recalc now runs in the submit request (IUserRecalculator).
-                throw new ReflowException("recalc runs in the submit request with the caller's sign-in, not from the queue.");
             case JobOperation.Pdf when !JobRequest.IsWordDocument(fileName):
                 return new OperationResult(await _converter.ToPdfAsync(input, fileName, cancellationToken).ConfigureAwait(false));
             case JobOperation.Pdf:
@@ -75,7 +72,9 @@ public sealed class GraphReflowOperations : IReflowOperations
                     : await _converter.ToPdfAsync(reflowed.Document, fileName, cancellationToken).ConfigureAwait(false);
                 return new OperationResult(output, reflowed.Conversions, reflowed.Stable, reflowed.Warnings);
             default:
-                throw new ArgumentOutOfRangeException(nameof(operation), operation, "Unknown operation.");
+                //recalc never reaches the queue: it runs in the submit request with the caller's sign-in (IUserRecalculator). A
+                //ReflowException fails the job at once rather than retrying it.
+                throw new ReflowException(operation.ToString().ToLowerInvariant() + " is not run from the queue.");
         }
     }
 }

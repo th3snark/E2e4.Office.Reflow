@@ -430,3 +430,6 @@ FodyWeavers.xsd
 
 # Azure Functions local settings (may hold connection strings); local.settings.example.json is the template.
 local.settings.json
+
+# Bicep parameters for the real deployment (tenant-specific ids); infra/main.parameters.example.json is the template.
+infra/main.parameters.json

@@ -10,7 +10,7 @@
       1. an app registration "E2e4.Office.Reflow API" (single tenant) with the identifier URI api://{appId}, v2.0 access tokens,
          and one delegated scope, access_as_user;
       2. the client app (the demo's app registration) pre-authorised for that scope, so signing in asks for no further consent;
-      3. delegated Graph permissions Files.ReadWrite and User.Read, with tenant-wide admin consent, which the exchange needs;
+      3. the delegated Graph permission Files.ReadWrite, with tenant-wide admin consent, which the exchange needs;
       4. a federated identity credential that trusts the function app's managed identity, so the app proves who it is with a token
          from that identity instead of a client secret or certificate.
 
@@ -42,7 +42,6 @@ Set-StrictMode -Version Latest
 
 $graphAppId = '00000003-0000-0000-c000-000000000000'
 $filesReadWrite = '5c28f0bf-8a70-41f1-8ab2-9032436ddb65' # Graph delegated Files.ReadWrite
-$userRead = 'e1fe6dd8-ba31-4d61-89e7-88639da4683d' # Graph delegated User.Read
 $ficName = 'function-app-managed-identity'
 
 function Invoke-Az {
@@ -94,9 +93,7 @@ Invoke-GraphPatch "applications/$($app.id)" @{
     }
     requiredResourceAccess = @(@{
             resourceAppId  = $graphAppId
-            resourceAccess = @(
-                @{ id = $filesReadWrite; type = 'Scope' },
-                @{ id = $userRead; type = 'Scope' })
+            resourceAccess = @(@{ id = $filesReadWrite; type = 'Scope' })
         })
 }
 Write-Host 'Set the identifier URI, the access_as_user scope, v2.0 tokens and the Graph permissions.'
@@ -117,7 +114,7 @@ if ($null -eq $sp) {
 }
 Start-Sleep -Seconds 10 # Let the new service principal replicate before consenting.
 Invoke-Az ad app permission admin-consent --id $app.appId | Out-Null
-Write-Host 'Granted admin consent for Files.ReadWrite and User.Read.'
+Write-Host 'Granted admin consent for Files.ReadWrite.'
 
 # 4. Trust the managed identity instead of a secret.
 $existing = Invoke-Az ad app federated-credential list --id $app.appId --query "[?name=='$ficName']" -o json | ConvertFrom-Json

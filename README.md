@@ -106,13 +106,14 @@ az deployment group create --resource-group rg-e2e4-office-reflow --template-fil
    It reuses an existing `Connect-MgGraph` session. Where the Windows sign-in broker cannot open a window (a background shell),
    connect first with a device code and those scopes, then run it.
 3. For recalc, register the API app (single tenant, `access_as_user` scope, the demo's client pre-authorised, admin consent for
-   Graph `Files.ReadWrite`, and a federated credential trusting the managed identity):
+   Graph `Files.ReadWrite` only, and a federated credential trusting the managed identity):
    ```
    ./infra/Register-ReflowApi.ps1 -PrincipalId <principalId> -ClientAppId <the demo's client id>
    ```
-   Then deploy again with the drive and the API's client id (every later deployment needs both parameters):
+   Then copy `infra/main.parameters.example.json` to `infra/main.parameters.json` (gitignored), fill in the drive and the API's
+   client id, and deploy again. Every later deployment must pass the file, or those settings are blanked:
    ```
-   az deployment group create --resource-group rg-e2e4-office-reflow --template-file infra/main.bicep --parameters graphDrive=drives/<id> apiClientId=<id>
+   az deployment group create --resource-group rg-e2e4-office-reflow --template-file infra/main.bicep --parameters infra/main.parameters.json
    ```
 4. Publish the code, then get the function key:
    ```

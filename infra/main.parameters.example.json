@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "graphDrive": {
+      "value": "drives/<the drive id Grant-GraphSite.ps1 printed>"
+    },
+    "apiClientId": {
+      "value": "<the apiClientId Register-ReflowApi.ps1 printed>"
+    }
+  }
+}
