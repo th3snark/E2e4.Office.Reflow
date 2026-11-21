@@ -1,0 +1,14 @@
+<Project>
+
+  <!--
+    Azure.Functions.Sdk generates the Functions host's extension project after a restore, but only when the function app itself is
+    restored. Restoring the solution would skip it (AZFW0108), so this walks the solution's project references and runs the hook.
+  -->
+  <Target Name="_RecursiveGenerateFunctionsExtensionProject" AfterTargets="Restore">
+    <MSBuild Projects="@(ProjectReference)" Targets="_RecursiveGenerateFunctionsExtensionProject"
+             SkipNonexistentProjects="true" SkipNonexistentTargets="true" />
+    <MSBuild Projects="@(ProjectReference)" Targets="GenerateFunctionsExtensionProject"
+             SkipNonexistentProjects="true" SkipNonexistentTargets="true" />
+  </Target>
+
+</Project>

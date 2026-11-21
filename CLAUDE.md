@@ -16,19 +16,27 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   `Word/WordReflower` fills in body fields. Graph recalculates header and footer fields but prints body fields' stored results
   (`docs/spike-graph-pdf-fields.md`), so each pass converts a copy with 1-point markers (at `PAGEREF` bookmarks, and as body `PAGE`
   results), finds them with PdfPig (`Word/PdfPages`), and writes the pages into the clean document until a pass changes nothing.
-- `tests/E2e4.Office.Reflow.Test/` holds the xUnit tests. Graph is faked with `FakeGraphHandler`, so tests never touch the network.
+- `tests/E2e4.Office.Reflow.Test/` holds the xUnit tests. Graph is faked with `FakeGraphHandler` and job storage with an in-memory
+  store, so tests never touch the network.
   `FakePaginator` stands in for the renderer: a page per page break, and body fields print their stored results.
+  `Graph/GraphJobCleaner` deletes job folders older than a given age.
+- `src/E2e4.Office.Reflow.Functions/` is the Azure Functions host (isolated worker, `net11.0`, project SDK `Azure.Functions.Sdk`, pinned
+  in `global.json`). `JobFunctions` is the HTTP API (submit, status, result); `WorkerFunctions` has the queue worker and the clean-up
+  timer. The logic is in `Jobs/`, kept testable: `JobRequest` (validation), `JobRunner` (one attempt, retry or fail),
+  `IJobStore`/`BlobJobStore` (input, status and result blobs), `IReflowOperations`/`GraphReflowOperations`. `Program.cs` wires them up:
+  managed identity for Graph and storage in Azure, a browser sign-in for Graph when `Reflow__DeveloperClientId` is set.
+  `Directory.Solution.targets` makes a solution restore run the SDK's post-restore hook (AZFW0108).
 - `demo/E2e4.Office.Reflow.Demo/` is the `reflow` console app. It signs in through the browser (`InteractiveBrowserCredential`) and
-  calls the core library in-process.
-- Still to come: `src/E2e4.Office.Reflow.Functions/` (Azure Functions on Flex Consumption, isolated worker, managed identity),
-  `infra/main.bicep`, and an integration-test project that only runs when a test tenant is configured.
+  calls the core library in-process, or with `--service` sends jobs to the host (`ServiceClient`).
+- Still to come: `infra/main.bicep`, and an integration-test project that only runs when a test tenant is configured.
 
 ## Rules
 
 - Commit and push straight to `master`. There are no PRs, no branch protection and no release workflow until the project is judged
   worth keeping.
 - Never create, change or delete Azure or Entra resources, grant consent, or deploy without the user's explicit go-ahead for that action.
-- Never commit secrets, tenant-specific ids, tokens or documents with real content. The demo takes ids from arguments or the
+- Never commit secrets, tenant-specific ids, tokens or documents with real content. `local.settings.json` is ignored;
+  `local.settings.example.json` is its template. The demo takes ids from arguments or the
   `REFLOW_CLIENT_ID`/`REFLOW_TENANT_ID` environment variables.
 - Use plain REST through `HttpClient` for Graph unless a feature really needs the Graph SDK. Keep every Graph call testable through
   `FakeGraphHandler`.

@@ -8,11 +8,13 @@
     <File Path="CLAUDE.md" />
     <File Path="Directory.Build.props" />
     <File Path="Directory.Packages.props" />
+    <File Path="Directory.Solution.targets" />
     <File Path="global.json" />
     <File Path="README.md" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/E2e4.Office.Reflow/E2e4.Office.Reflow.csproj" />
+    <Project Path="src/E2e4.Office.Reflow.Functions/E2e4.Office.Reflow.Functions.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/E2e4.Office.Reflow.Test/E2e4.Office.Reflow.Test.csproj" />

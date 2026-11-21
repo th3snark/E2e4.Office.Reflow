@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <Product>E2e4 Office Reflow</Product>
-    <Description>Layout-dependent results for Office documents through Microsoft Graph: PDF conversion now; TOC and PAGEREF write-back and Excel recalculation to follow.</Description>
+    <Description>Layout-dependent results for Office documents through Microsoft Graph: PDF conversion, TOC and PAGEREF write-back, and Excel recalculation.</Description>
   </PropertyGroup>
 
   <ItemGroup>

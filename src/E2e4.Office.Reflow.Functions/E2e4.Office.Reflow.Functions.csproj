@@ -1,0 +1,27 @@
+<Project Sdk="Azure.Functions.Sdk">
+
+  <PropertyGroup>
+    <Product>E2e4 Office Reflow Functions</Product>
+    <Description>Azure Functions host for E2e4.Office.Reflow: accepts jobs over HTTP, runs them from a queue, and cleans up after them.</Description>
+    <!-- An app, not a library: its public types are public only because the Functions runtime needs them to be. -->
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Azure.Storage.Blobs" />
+    <PackageReference Include="Microsoft.Azure.Functions.Worker" />
+    <PackageReference Include="Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore" />
+    <PackageReference Include="Microsoft.Azure.Functions.Worker.Extensions.Storage.Queues" />
+    <PackageReference Include="Microsoft.Azure.Functions.Worker.Extensions.Timer" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\E2e4.Office.Reflow\E2e4.Office.Reflow.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="local.settings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
+</Project>

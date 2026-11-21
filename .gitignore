@@ -427,3 +427,6 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# Azure Functions local settings (may hold connection strings); local.settings.example.json is the template.
+local.settings.json

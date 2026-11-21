@@ -10,6 +10,8 @@ using E2e4.Office.Reflow.Word;
 //reflow <input.xlsx> --recalc <output.xlsx> --client-id <id> [--tenant <id>] [--drive <graph path>]
 //--docx fills in the TOC, PAGEREF and body PAGE/NUMPAGES results; --pdf converts (the reflowed document, when --docx is given too).
 //The client and tenant ids can also come from REFLOW_CLIENT_ID and REFLOW_TENANT_ID.
+//--service <base url> [--key <function key>] sends each output as a job to the deployed (or locally running) Functions host instead, and
+//needs no client id; the URL and key can also come from REFLOW_SERVICE_URL and REFLOW_FUNCTION_KEY.
 
 Dictionary<string, string> options = new(StringComparer.OrdinalIgnoreCase);
 string? input = null;
@@ -35,6 +37,13 @@ string? recalcOutput = options.GetValueOrDefault("recalc");
 if (input == null || (docxOutput == null && pdfOutput == null && recalcOutput == null))
 {
     return Usage(null);
+}
+
+string? serviceUrl = options.GetValueOrDefault("service") ?? Environment.GetEnvironmentVariable("REFLOW_SERVICE_URL");
+if (!string.IsNullOrWhiteSpace(serviceUrl))
+{
+    string? key = options.GetValueOrDefault("key") ?? Environment.GetEnvironmentVariable("REFLOW_FUNCTION_KEY");
+    return await ServiceClient.RunAsync(new Uri(serviceUrl.TrimEnd('/') + "/"), key, input, docxOutput, pdfOutput, recalcOutput);
 }
 
 string? clientId = options.GetValueOrDefault("client-id") ?? Environment.GetEnvironmentVariable("REFLOW_CLIENT_ID");
@@ -103,5 +112,6 @@ static int Usage(string? error)
     }
     Console.Error.WriteLine("Usage: reflow <input.docx> [--docx <output.docx>] [--pdf <output.pdf>] --client-id <id> [--tenant <id>] [--drive me/drive|drives/<id>]");
     Console.Error.WriteLine("       reflow <input.xlsx> --recalc <output.xlsx> --client-id <id> [--tenant <id>] [--drive me/drive|drives/<id>]");
+    Console.Error.WriteLine("       reflow <input> [--docx|--pdf|--recalc <output>] --service <url, e.g. http://localhost:7071/api> [--key <function key>]");
     return 2;
 }

@@ -1,0 +1,10 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "dotnet-isolated",
+    "Reflow__Drive": "me/drive",
+    "Reflow__DeveloperClientId": "<Application (client) ID of the dev app registration>",
+    "Reflow__DeveloperTenantId": "<Directory (tenant) ID>"
+  }
+}
