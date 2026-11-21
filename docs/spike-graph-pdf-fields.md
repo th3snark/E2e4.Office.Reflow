@@ -42,5 +42,17 @@ A single Graph conversion is not enough. The two-pass approach is needed:
 The PDF itself gives the true values. Text extraction found the headings on pages 1, 3, 8 and 10 and counted 10 pages. No Word desktop
 reference is needed for this document.
 
-Not checked: whether `NUMPAGES` in a footer is recalculated (only `PAGE` was tested there), and whether each job folder was really
-deleted from OneDrive (the delete call returned without error, but the drive was not listed afterwards).
+## Follow-up: "Page n of N" in a footer
+
+A second document had seven pages and a footer of `Page {PAGE} of {NUMPAGES} (section {SECTIONPAGES})`, every field stored with the
+result `0`. Graph's PDF showed `Page 1 of 7 (section 7)` through `Page 7 of 7 (section 7)`, so **all three fields are recalculated in
+headers and footers.** A footer reading "Page n of N" therefore comes out right with a single conversion.
+
+So the rule is not about the field type. **Fields in headers and footers are recalculated, because the renderer lays them out on every
+page; fields in the body keep their stored results.** That explains why `NUMPAGES` was right in the footer and `0` in the body.
+
+The second pass therefore only needs to fix body fields: TOC, `PAGEREF`, and `NUMPAGES`/`SECTIONPAGES`/`PAGE` when they sit in the
+body.
+
+Not checked: whether each job folder was really deleted from OneDrive (the delete call returned without error, but the drive was not
+listed afterwards).
