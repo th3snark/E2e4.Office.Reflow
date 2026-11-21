@@ -28,7 +28,11 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   `Directory.Solution.targets` makes a solution restore run the SDK's post-restore hook (AZFW0108).
 - `demo/E2e4.Office.Reflow.Demo/` is the `reflow` console app. It signs in through the browser (`InteractiveBrowserCredential`) and
   calls the core library in-process, or with `--service` sends jobs to the host (`ServiceClient`).
-- Still to come: `infra/main.bicep`, and an integration-test project that only runs when a test tenant is configured.
+- `infra/main.bicep` deploys the host (Flex Consumption, storage with shared keys off, Application Insights with a capped workspace,
+  managed identity and its role assignments). `infra/Grant-GraphSite.ps1` grants the identity Graph `Sites.Selected` and one site, and
+  prints the `graphDrive` parameter. Names that the code also uses (the `reflow-jobs` container and queue) must stay in step. Check
+  with `az bicep build --file infra/main.bicep` and `az bicep lint`.
+- Still to come: an integration-test project that only runs when a test tenant is configured.
 
 ## Rules
 

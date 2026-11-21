@@ -30,6 +30,11 @@ jobs:
         run: dotnet format style E2e4.Office.Reflow.slnx --verify-no-changes --diagnostics IDE0049 --severity warn
       - name: Test
         run: dotnet test E2e4.Office.Reflow.slnx --configuration Release
+      - name: Check the Bicep
+        run: |
+          az bicep install
+          az bicep build --file infra/main.bicep --stdout > /dev/null
+          az bicep lint --file infra/main.bicep
       - name: Check for vulnerable packages
         run: |
           dotnet list E2e4.Office.Reflow.slnx package --vulnerable --include-transitive 2>&1 | tee vulnerable.txt

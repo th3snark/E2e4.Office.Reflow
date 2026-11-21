@@ -18,7 +18,7 @@ An experiment. Nothing is published or deployed.
 | Two-pass write-back of body fields (`WordReflower`, PdfPig): TOC, `PAGEREF`, body `PAGE`/`NUMPAGES`/`SECTIONPAGES` | Done: unit-tested, and checked against Graph (TOC 1, 3, 8, 10 after 2 conversions) |
 | Excel recalculation (`ExcelRecalculator`): persistent workbook session, full calculation, saved cached values | Done: unit-tested, and checked against Graph (stale `0`s became 6, 11 and 60, across sheets) |
 | Azure Functions host (`src/E2e4.Office.Reflow.Functions`): jobs over HTTP, a queue worker, clean-up timer | Done: unit-tested, and run locally (Core Tools 4.17, Azurite) against Graph: docx, pdf (TOC 1, 3, 8, 10) and recalc jobs, error answers and the clean-up. Not deployed |
-| Bicep (Flex Consumption, storage, Application Insights, managed identity with `Sites.Selected`) | Planned |
+| Bicep (`infra/main.bicep`) and the Graph grant (`infra/Grant-GraphSite.ps1`) | Written; `az bicep build` and `lint` pass. Not yet deployed |
 
 ## Limits
 
@@ -62,6 +62,49 @@ In Azure the app signs in to Graph with its managed identity, and `Reflow__Drive
 `Reflow__DeveloperClientId` and `Reflow__DeveloperTenantId` (Graph calls then sign in through the browser), and run `func start` in the
 project folder. The demo talks to it with `--service http://localhost:7071/api`. The host's first Graph call after it starts opens the
 browser sign-in, and waits until you finish it.
+
+## Deploying to Azure
+
+`infra/main.bicep` describes everything, in one resource group:
+
+- a storage account with shared keys turned off. It holds the host's own state, the `reflow-jobs` container and queue, and the deployment
+  package. Job blobs are deleted after two days even if the clean-up timer stops.
+- Log Analytics with a daily cap (0.1 GB by default), and Application Insights on it.
+- a Flex Consumption plan and function app: .NET 11 isolated, 512 MB instances, at most 2 instances per function group (so Graph
+  does not throttle), HTTPS only.
+- the app's system-assigned managed identity, given Storage Blob Data Owner and Storage Queue Data Contributor on the storage account,
+  and Monitoring Metrics Publisher on Application Insights.
+
+Graph access is not an Azure resource. `infra/Grant-GraphSite.ps1` gives the identity Graph's `Sites.Selected` permission and write
+access to one SharePoint site, which holds the job folders and nothing else. Steps, in PowerShell from the repository root:
+
+```
+az group create --name rg-e2e4-office-reflow --location uksouth
+az deployment group what-if --resource-group rg-e2e4-office-reflow --template-file infra/main.bicep
+az deployment group create --resource-group rg-e2e4-office-reflow --template-file infra/main.bicep --query properties.outputs
+```
+
+1. Create an empty SharePoint site for the jobs, such as "E2e4 Reflow Jobs".
+2. Grant the identity that site, using the `principalId` the deployment printed (needs `Install-Module Microsoft.Graph.Authentication`,
+   and an administrator's consent the first time):
+   ```
+   ./infra/Grant-GraphSite.ps1 -SiteUrl https://<tenant>.sharepoint.com/sites/<site> -PrincipalId <principalId>
+   ```
+3. Deploy again with the drive it printed, so `Reflow__Drive` is set (every later deployment needs the parameter too):
+   ```
+   az deployment group create --resource-group rg-e2e4-office-reflow --template-file infra/main.bicep --parameters graphDrive=drives/<id>
+   ```
+4. Publish the code, then get the function key:
+   ```
+   cd src/E2e4.Office.Reflow.Functions
+   func azure functionapp publish func-e2e4-office-reflow
+   az functionapp keys list --resource-group rg-e2e4-office-reflow --name func-e2e4-office-reflow --query functionKeys.default
+   ```
+5. Try it: `reflow report.docx --pdf report.pdf --service <serviceUrl> --key <key>`.
+
+At low volume the cost should be pennies a month. Flex Consumption bills per execution, with a monthly free grant on on-demand
+instances. Storage is a few MB, and Log Analytics is capped. `az group delete --name rg-e2e4-office-reflow` removes all of it (the
+SharePoint site and the Graph grant are separate).
 
 ## Build and test
 
