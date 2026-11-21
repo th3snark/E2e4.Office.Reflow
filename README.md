@@ -14,8 +14,8 @@ An experiment. Nothing is published or deployed.
 | Part | State |
 |---|---|
 | PDF conversion through Graph (`GraphConverter`) | Done, unit-tested against a fake Graph |
-| Spike: does Graph's conversion update dirty TOC and `PAGEREF` fields? | Next (needs an Entra app registration) |
-| Two-pass TOC/`PAGEREF` write-back (`WordReflower`, PdfPig) | Only if the spike shows stale page numbers |
+| Spike: does Graph's conversion update dirty TOC and `PAGEREF` fields? | Done: **no**, only `PAGE` is recalculated (`docs/spike-graph-pdf-fields.md`) |
+| Two-pass TOC/`PAGEREF`/`NUMPAGES` write-back (`WordReflower`, PdfPig) | Next: the spike showed it is needed |
 | Excel recalculation (`ExcelRecalculator`) | Planned |
 | Azure Functions host (Flex Consumption, managed identity) and Bicep | Planned |
 
