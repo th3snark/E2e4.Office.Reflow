@@ -15,7 +15,7 @@ An experiment. Nothing is published or deployed.
 |---|---|
 | PDF conversion through Graph (`GraphConverter`) | Done, unit-tested against a fake Graph |
 | Spike: does Graph's conversion update dirty TOC and `PAGEREF` fields? | Done: **no**, only `PAGE` is recalculated (`docs/spike-graph-pdf-fields.md`) |
-| Two-pass TOC/`PAGEREF`/`NUMPAGES` write-back (`WordReflower`, PdfPig) | Next: the spike showed it is needed |
+| Two-pass write-back of body fields (`WordReflower`, PdfPig): TOC, `PAGEREF`, body `PAGE`/`NUMPAGES`/`SECTIONPAGES` | Done: unit-tested, and checked against Graph (TOC 1, 3, 8, 10 after 2 conversions) |
 | Excel recalculation (`ExcelRecalculator`) | Planned |
 | Azure Functions host (Flex Consumption, managed identity) and Bicep | Planned |
 
@@ -28,8 +28,11 @@ An experiment. Nothing is published or deployed.
 ## Demo
 
 ```
-dotnet run --project demo/E2e4.Office.Reflow.Demo -- report.docx --pdf report.pdf --client-id <app-id> --tenant <tenant-id>
+dotnet run --project demo/E2e4.Office.Reflow.Demo -- report.docx --docx reflowed.docx --pdf reflowed.pdf --client-id <app-id> --tenant <tenant-id>
 ```
+
+`--docx` fills in the layout-dependent body fields; `--pdf` converts (the reflowed document when both are given). Page numbers are
+physical page positions: a section that restarts or reformats its numbering gets a warning.
 
 The client id is an Entra app registration (single tenant, public client with the `http://localhost` redirect URI) with the delegated
 `Files.ReadWrite` permission. You sign in through the browser, and the document passes through your own OneDrive.

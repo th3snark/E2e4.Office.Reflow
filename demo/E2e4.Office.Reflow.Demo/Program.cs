@@ -4,8 +4,10 @@ using Azure.Identity;
 
 using E2e4.Office.Reflow;
 using E2e4.Office.Reflow.Graph;
+using E2e4.Office.Reflow.Word;
 
-//reflow <input> --pdf <output> --client-id <id> [--tenant <id>] [--drive <graph path>]
+//reflow <input.docx> [--docx <output.docx>] [--pdf <output.pdf>] --client-id <id> [--tenant <id>] [--drive <graph path>]
+//--docx fills in the TOC, PAGEREF and body PAGE/NUMPAGES results; --pdf converts (the reflowed document, when --docx is given too).
 //The client and tenant ids can also come from REFLOW_CLIENT_ID and REFLOW_TENANT_ID.
 
 Dictionary<string, string> options = new(StringComparer.OrdinalIgnoreCase);
@@ -26,7 +28,9 @@ for (int i = 0; i < args.Length; i++)
     }
 }
 
-if (input == null || !options.TryGetValue("pdf", out string? output))
+string? docxOutput = options.GetValueOrDefault("docx");
+string? pdfOutput = options.GetValueOrDefault("pdf");
+if (input == null || (docxOutput == null && pdfOutput == null))
 {
     return Usage(null);
 }
@@ -55,9 +59,26 @@ using HttpClient http = new();
 IReflowService service = new GraphConverter(http, credential, converterOptions);
 try
 {
-    byte[] pdf = await service.ToPdfAsync(await File.ReadAllBytesAsync(input), Path.GetFileName(input));
-    await File.WriteAllBytesAsync(output, pdf);
-    Console.WriteLine(string.Format(CultureInfo.InvariantCulture, "Wrote {0} ({1:N0} bytes).", output, pdf.Length));
+    byte[] document = await File.ReadAllBytesAsync(input);
+    string fileName = Path.GetFileName(input);
+    if (docxOutput != null)
+    {
+        WordReflowResult result = await new WordReflower(service).ReflowAsync(document, fileName);
+        document = result.Document;
+        await File.WriteAllBytesAsync(docxOutput, document);
+        Console.WriteLine(string.Format(CultureInfo.InvariantCulture, "Wrote {0} after {1} conversion(s){2}.", docxOutput, result.Conversions,
+            result.Stable ? string.Empty : "; the results were still changing"));
+        foreach (string warning in result.Warnings)
+        {
+            Console.WriteLine("  Warning: " + warning);
+        }
+    }
+    if (pdfOutput != null)
+    {
+        byte[] pdf = await service.ToPdfAsync(document, fileName);
+        await File.WriteAllBytesAsync(pdfOutput, pdf);
+        Console.WriteLine(string.Format(CultureInfo.InvariantCulture, "Wrote {0} ({1:N0} bytes).", pdfOutput, pdf.Length));
+    }
     return 0;
 }
 catch (ReflowException e)
@@ -72,6 +93,6 @@ static int Usage(string? error)
     {
         Console.Error.WriteLine(error);
     }
-    Console.Error.WriteLine("Usage: reflow <input.docx> --pdf <output.pdf> --client-id <id> [--tenant <id>] [--drive me/drive|drives/<id>]");
+    Console.Error.WriteLine("Usage: reflow <input.docx> [--docx <output.docx>] [--pdf <output.pdf>] --client-id <id> [--tenant <id>] [--drive me/drive|drives/<id>]");
     return 2;
 }

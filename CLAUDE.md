@@ -11,7 +11,11 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
 
 - `src/E2e4.Office.Reflow/` is the core library, with no hosting code. `IReflowService` is the one interface the host and the demo use.
   `Graph/GraphConverter` uploads to a per-job folder, downloads with `?format=pdf`, and always deletes the folder.
+  `Word/WordReflower` fills in body fields. Graph recalculates header and footer fields but prints body fields' stored results
+  (`docs/spike-graph-pdf-fields.md`), so each pass converts a copy with 1-point markers (at `PAGEREF` bookmarks, and as body `PAGE`
+  results), finds them with PdfPig (`Word/PdfPages`), and writes the pages into the clean document until a pass changes nothing.
 - `tests/E2e4.Office.Reflow.Test/` holds the xUnit tests. Graph is faked with `FakeGraphHandler`, so tests never touch the network.
+  `FakePaginator` stands in for the renderer: a page per page break, and body fields print their stored results.
 - `demo/E2e4.Office.Reflow.Demo/` is the `reflow` console app. It signs in through the browser (`InteractiveBrowserCredential`) and
   calls the core library in-process.
 - Still to come: `src/E2e4.Office.Reflow.Functions/` (Azure Functions on Flex Consumption, isolated worker, managed identity),
