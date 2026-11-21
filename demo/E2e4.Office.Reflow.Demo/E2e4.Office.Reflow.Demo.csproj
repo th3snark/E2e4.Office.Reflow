@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>reflow</AssemblyName>
+    <Product>E2e4 Office Reflow Demo</Product>
+    <Description>Command-line demo: converts a document to PDF through Microsoft Graph, signing in through the browser.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\E2e4.Office.Reflow\E2e4.Office.Reflow.csproj" />
+  </ItemGroup>
+
+</Project>

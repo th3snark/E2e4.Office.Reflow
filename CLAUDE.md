@@ -1,0 +1,42 @@
+# CLAUDE.md
+
+Guidance for Claude Code in this repository. See `README.md` for what the project does and its status.
+
+## Overview
+
+`E2e4.Office.Reflow` works out the layout-dependent parts of Office documents (PDF output, TOC and `PAGEREF` page numbers, Excel
+recalculation) through Microsoft Graph. It is a private experiment: nothing is published to NuGet or deployed.
+
+## Layout
+
+- `src/E2e4.Office.Reflow/` is the core library, with no hosting code. `IReflowService` is the one interface the host and the demo use.
+  `Graph/GraphConverter` uploads to a per-job folder, downloads with `?format=pdf`, and always deletes the folder.
+- `tests/E2e4.Office.Reflow.Test/` holds the xUnit tests. Graph is faked with `FakeGraphHandler`, so tests never touch the network.
+- `demo/E2e4.Office.Reflow.Demo/` is the `reflow` console app. It signs in through the browser (`InteractiveBrowserCredential`) and
+  calls the core library in-process.
+- Still to come: `src/E2e4.Office.Reflow.Functions/` (Azure Functions on Flex Consumption, isolated worker, managed identity),
+  `infra/main.bicep`, and an integration-test project that only runs when a test tenant is configured.
+
+## Rules
+
+- Commit and push straight to `master`. There are no PRs, no branch protection and no release workflow until the project is judged
+  worth keeping.
+- Never create, change or delete Azure or Entra resources, grant consent, or deploy without the user's explicit go-ahead for that action.
+- Never commit secrets, tenant-specific ids, tokens or documents with real content. The demo takes ids from arguments or the
+  `REFLOW_CLIENT_ID`/`REFLOW_TENANT_ID` environment variables.
+- Use plain REST through `HttpClient` for Graph unless a feature really needs the Graph SDK. Keep every Graph call testable through
+  `FakeGraphHandler`.
+- Graph throttles: honour `Retry-After` on 429 and 503 (done in `GraphConverter.SendAsync`). Respect the 2 MB conversion limit.
+- Nullable is on and warnings are errors, so the build must have 0 warnings. Use explicit types rather than `var`, predefined type keywords
+  (IDE0049, checked in CI), `string.Format(CultureInfo.InvariantCulture, ...)` for messages, and file-scoped namespaces.
+- `.editorconfig` and `.gitattributes` are the shared E2e4 copies: CRLF in the working tree, LF in the repo. Editor tools may write LF,
+  so `dotnet format whitespace` must pass before committing.
+- CI runs on `ubuntu-latest` only, to save private-repo minutes.
+
+## Build and test
+
+```
+dotnet build E2e4.Office.Reflow.slnx
+dotnet test E2e4.Office.Reflow.slnx
+dotnet format whitespace E2e4.Office.Reflow.slnx --verify-no-changes
+```

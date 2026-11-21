@@ -1,0 +1,25 @@
+<Project>
+
+  <PropertyGroup>
+    <Company>E2e4</Company>
+    <Authors>th3snark</Authors>
+    <Copyright>Copyright &#169; 2026 GitHub: th3snark (E2e4)</Copyright>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+    <!-- Nothing here is published to NuGet. -->
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- Normalises source paths in the PDBs on GitHub Actions so builds are reproducible. -->
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Linux only: private-repo minutes count double on Windows, and nothing here needs Windows.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 11.0.x
+          cache: true
+          cache-dependency-path: Directory.Packages.props
+      - name: Check formatting
+        run: dotnet format whitespace E2e4.Office.Reflow.slnx --verify-no-changes
+      - name: Check type keywords
+        run: dotnet format style E2e4.Office.Reflow.slnx --verify-no-changes --diagnostics IDE0049 --severity warn
+      - name: Test
+        run: dotnet test E2e4.Office.Reflow.slnx --configuration Release
+      - name: Check for vulnerable packages
+        run: |
+          dotnet list E2e4.Office.Reflow.slnx package --vulnerable --include-transitive 2>&1 | tee vulnerable.txt
+          if grep -q 'has the following vulnerable packages' vulnerable.txt; then
+            echo 'A dependency has a known vulnerability.'
+            exit 1
+          fi
