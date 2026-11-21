@@ -10,7 +10,9 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
 ## Layout
 
 - `src/E2e4.Office.Reflow/` is the core library, with no hosting code. `IReflowService` is the one interface the host and the demo use.
-  `Graph/GraphConverter` uploads to a per-job folder, downloads with `?format=pdf`, and always deletes the folder.
+  `Graph/GraphDrive` (internal) holds what the Graph clients share: signed requests with retries, per-job folders, upload, download and
+  quiet deletion. `Graph/GraphConverter` uploads, downloads with `?format=pdf`, and always deletes the folder. `Graph/ExcelRecalculator`
+  uploads a workbook, opens a persistent session, runs `application/calculate` (Full), closes the session (which saves) and downloads it.
   `Word/WordReflower` fills in body fields. Graph recalculates header and footer fields but prints body fields' stored results
   (`docs/spike-graph-pdf-fields.md`), so each pass converts a copy with 1-point markers (at `PAGEREF` bookmarks, and as body `PAGE`
   results), finds them with PdfPig (`Word/PdfPages`), and writes the pages into the clean document until a pass changes nothing.
@@ -30,7 +32,7 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   `REFLOW_CLIENT_ID`/`REFLOW_TENANT_ID` environment variables.
 - Use plain REST through `HttpClient` for Graph unless a feature really needs the Graph SDK. Keep every Graph call testable through
   `FakeGraphHandler`.
-- Graph throttles: honour `Retry-After` on 429 and 503 (done in `GraphConverter.SendAsync`). Respect the 2 MB conversion limit.
+- Graph throttles: honour `Retry-After` on 429 and 503 (done in `GraphDrive.SendAsync`, which also retries 504 as the Excel API asks). Respect the 2 MB conversion limit.
 - Nullable is on and warnings are errors, so the build must have 0 warnings. Use explicit types rather than `var`, predefined type keywords
   (IDE0049, checked in CI), `string.Format(CultureInfo.InvariantCulture, ...)` for messages, and file-scoped namespaces.
 - `.editorconfig` and `.gitattributes` are the shared E2e4 copies: CRLF in the working tree, LF in the repo. Editor tools may write LF,

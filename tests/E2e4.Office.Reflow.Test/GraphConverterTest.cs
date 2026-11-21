@@ -24,7 +24,7 @@ public sealed class GraphConverterTest : IDisposable
         _graph.Dispose();
     }
 
-    private GraphConverter CreateConverter(GraphConverterOptions? options = null)
+    private GraphConverter CreateConverter(GraphOptions? options = null)
     {
         return new GraphConverter(_http, new FakeCredential(), options, (wait, _) =>
         {
@@ -71,7 +71,7 @@ public sealed class GraphConverterTest : IDisposable
     {
         _graph.Enqueue(HttpMethod.Get, PdfResponse);
 
-        await CreateConverter(new GraphConverterOptions { Drive = "drives/abc", JobFolder = "Jobs" }).ToPdfAsync(Document, "a.docx");
+        await CreateConverter(new GraphOptions { Drive = "drives/abc", JobFolder = "Jobs" }).ToPdfAsync(Document, "a.docx");
 
         Assert.StartsWith("https://graph.microsoft.com/v1.0/drives/abc/root:/Jobs/", _graph.Requests[0].Uri.AbsoluteUri, StringComparison.Ordinal);
     }
@@ -79,7 +79,7 @@ public sealed class GraphConverterTest : IDisposable
     [Fact]
     public async Task ToPdf_RefusesADocumentOverTwoMegabytes()
     {
-        byte[] large = new byte[GraphConverterOptions.MaximumDocumentSize + 1];
+        byte[] large = new byte[GraphConverter.MaximumDocumentSize + 1];
 
         await Assert.ThrowsAsync<ReflowException>(() => CreateConverter().ToPdfAsync(large, "large.docx"));
         Assert.Empty(_graph.Requests);
@@ -124,7 +124,7 @@ public sealed class GraphConverterTest : IDisposable
         }
 
         ReflowException exception = await Assert.ThrowsAsync<ReflowException>(
-            () => CreateConverter(new GraphConverterOptions { MaximumRetries = 2, DefaultRetryDelay = TimeSpan.FromSeconds(1) }).ToPdfAsync(Document, "a.docx"));
+            () => CreateConverter(new GraphOptions { MaximumRetries = 2, DefaultRetryDelay = TimeSpan.FromSeconds(1) }).ToPdfAsync(Document, "a.docx"));
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, exception.StatusCode);
         Assert.Equal([TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)], _waits);

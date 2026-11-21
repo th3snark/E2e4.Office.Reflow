@@ -7,6 +7,7 @@ using E2e4.Office.Reflow.Graph;
 using E2e4.Office.Reflow.Word;
 
 //reflow <input.docx> [--docx <output.docx>] [--pdf <output.pdf>] --client-id <id> [--tenant <id>] [--drive <graph path>]
+//reflow <input.xlsx> --recalc <output.xlsx> --client-id <id> [--tenant <id>] [--drive <graph path>]
 //--docx fills in the TOC, PAGEREF and body PAGE/NUMPAGES results; --pdf converts (the reflowed document, when --docx is given too).
 //The client and tenant ids can also come from REFLOW_CLIENT_ID and REFLOW_TENANT_ID.
 
@@ -30,7 +31,8 @@ for (int i = 0; i < args.Length; i++)
 
 string? docxOutput = options.GetValueOrDefault("docx");
 string? pdfOutput = options.GetValueOrDefault("pdf");
-if (input == null || (docxOutput == null && pdfOutput == null))
+string? recalcOutput = options.GetValueOrDefault("recalc");
+if (input == null || (docxOutput == null && pdfOutput == null && recalcOutput == null))
 {
     return Usage(null);
 }
@@ -49,7 +51,7 @@ InteractiveBrowserCredential credential = new(new InteractiveBrowserCredentialOp
     RedirectUri = new Uri("http://localhost"),
 });
 
-GraphConverterOptions converterOptions = new();
+GraphOptions converterOptions = new();
 if (options.TryGetValue("drive", out string? drive))
 {
     converterOptions.Drive = drive;
@@ -61,6 +63,12 @@ try
 {
     byte[] document = await File.ReadAllBytesAsync(input);
     string fileName = Path.GetFileName(input);
+    if (recalcOutput != null)
+    {
+        byte[] recalculated = await new ExcelRecalculator(http, credential, converterOptions).RecalculateAsync(document, fileName);
+        await File.WriteAllBytesAsync(recalcOutput, recalculated);
+        Console.WriteLine(string.Format(CultureInfo.InvariantCulture, "Wrote {0} ({1:N0} bytes).", recalcOutput, recalculated.Length));
+    }
     if (docxOutput != null)
     {
         WordReflowResult result = await new WordReflower(service).ReflowAsync(document, fileName);
@@ -94,5 +102,6 @@ static int Usage(string? error)
         Console.Error.WriteLine(error);
     }
     Console.Error.WriteLine("Usage: reflow <input.docx> [--docx <output.docx>] [--pdf <output.pdf>] --client-id <id> [--tenant <id>] [--drive me/drive|drives/<id>]");
+    Console.Error.WriteLine("       reflow <input.xlsx> --recalc <output.xlsx> --client-id <id> [--tenant <id>] [--drive me/drive|drives/<id>]");
     return 2;
 }

@@ -21,7 +21,7 @@ internal sealed class FakeCredential : TokenCredential
 }
 
 /// <summary>A request the fake Graph received, copied before the request is disposed.</summary>
-internal sealed record ReceivedRequest(HttpMethod Method, Uri Uri, string? Authorization, byte[]? Body);
+internal sealed record ReceivedRequest(HttpMethod Method, Uri Uri, string? Authorization, byte[]? Body, string? WorkbookSession);
 
 /// <summary>
 /// Stands in for Graph: records each request and answers with the next response queued for its method, or 200 with no content.
@@ -45,7 +45,8 @@ internal sealed class FakeGraphHandler : HttpMessageHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         byte[]? body = request.Content == null ? null : await request.Content.ReadAsByteArrayAsync(cancellationToken);
-        Requests.Add(new ReceivedRequest(request.Method, request.RequestUri!, request.Headers.Authorization?.ToString(), body));
+        string? session = request.Headers.TryGetValues("workbook-session-id", out IEnumerable<string>? values) ? values.Single() : null;
+        Requests.Add(new ReceivedRequest(request.Method, request.RequestUri!, request.Headers.Authorization?.ToString(), body, session));
         return _responses.TryGetValue(request.Method, out Queue<Func<HttpResponseMessage>>? queue) && queue.Count > 0
             ? queue.Dequeue()()
             : new HttpResponseMessage(HttpStatusCode.OK);

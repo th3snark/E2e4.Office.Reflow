@@ -16,12 +16,12 @@ An experiment. Nothing is published or deployed.
 | PDF conversion through Graph (`GraphConverter`) | Done, unit-tested against a fake Graph |
 | Spike: does Graph's conversion update dirty TOC and `PAGEREF` fields? | Done: **no**, only `PAGE` is recalculated (`docs/spike-graph-pdf-fields.md`) |
 | Two-pass write-back of body fields (`WordReflower`, PdfPig): TOC, `PAGEREF`, body `PAGE`/`NUMPAGES`/`SECTIONPAGES` | Done: unit-tested, and checked against Graph (TOC 1, 3, 8, 10 after 2 conversions) |
-| Excel recalculation (`ExcelRecalculator`) | Planned |
+| Excel recalculation (`ExcelRecalculator`): persistent workbook session, full calculation, saved cached values | Done: unit-tested, and checked against Graph (stale `0`s became 6, 11 and 60, across sheets) |
 | Azure Functions host (Flex Consumption, managed identity) and Bicep | Planned |
 
 ## Limits
 
-- Graph converts files of up to **2 MB**.
+- Graph converts files of up to **2 MB** to PDF. Workbooks for recalculation are uploaded in one request (up to 250 MB).
 - The document is stored briefly in a OneDrive or SharePoint drive while it is converted. Each job uses its own folder, which is deleted
   afterwards.
 
@@ -31,7 +31,11 @@ An experiment. Nothing is published or deployed.
 dotnet run --project demo/E2e4.Office.Reflow.Demo -- report.docx --docx reflowed.docx --pdf reflowed.pdf --client-id <app-id> --tenant <tenant-id>
 ```
 
-`--docx` fills in the layout-dependent body fields; `--pdf` converts (the reflowed document when both are given). Page numbers are
+```
+dotnet run --project demo/E2e4.Office.Reflow.Demo -- book.xlsx --recalc recalculated.xlsx --client-id <app-id> --tenant <tenant-id>
+```
+
+`--recalc` recalculates every formula and saves the values. `--docx` fills in the layout-dependent body fields; `--pdf` converts (the reflowed document when both are given). Page numbers are
 physical page positions: a section that restarts or reformats its numbering gets a warning.
 
 The client id is an Entra app registration (single tenant, public client with the `http://localhost` redirect URI) with the delegated
