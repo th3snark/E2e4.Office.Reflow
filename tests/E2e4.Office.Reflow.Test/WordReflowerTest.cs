@@ -132,6 +132,17 @@ public sealed class WordReflowerTest
     }
 
     [Fact]
+    public async Task Reflow_RefusesAFileThatIsNotAWordDocument()
+    {
+        ReflowException exception = await Assert.ThrowsAsync<ReflowException>(
+            () => new WordReflower(_renderer).ReflowAsync([0x50, 0x4B, 1, 2, 3, 4, 5, 6], "junk.docx"));
+
+        Assert.StartsWith("The file could not be opened as a Word document", exception.Message, StringComparison.Ordinal);
+        Assert.Null(exception.StatusCode);
+        Assert.Equal(0, _renderer.Conversions);
+    }
+
+    [Fact]
     public async Task Reflow_StopsAfterTheMaximumPassesWhenTheLayoutKeepsMoving()
     {
         _renderer.ExtraPages = conversion => conversion;

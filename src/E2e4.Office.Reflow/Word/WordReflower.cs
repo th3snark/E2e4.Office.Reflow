@@ -67,7 +67,7 @@ public sealed partial class WordReflower
         {
             //Problems are reported once, from the first pass; later passes see the same document apart from the results.
             List<string>? report = pass == 1 ? warnings : null;
-            (byte[] marked, List<Target> targets) = Mark(current, report);
+            (byte[] marked, List<Target> targets) = pass == 1 ? MarkInput(current, report) : Mark(current, report);
             if (targets.Count == 0)
             {
                 return new WordReflowResult(current, pass - 1, true, warnings);
@@ -94,6 +94,20 @@ public sealed partial class WordReflower
     private static string MarkerFor(int number)
     {
         return string.Format(CultureInfo.InvariantCulture, "QZ{0:D4}ZQ", number);
+    }
+
+    //The first pass is the one that opens the caller's bytes, so it is where a file that is not a Word document shows up. That is the
+    //caller's mistake, not a passing failure, so it becomes a ReflowException (which a host does not retry).
+    private static (byte[] Marked, List<Target> Targets) MarkInput(byte[] document, List<string>? warnings)
+    {
+        try
+        {
+            return Mark(document, warnings);
+        }
+        catch (Exception e) when (e is FileFormatException or InvalidDataException or DocumentFormat.OpenXml.Packaging.OpenXmlPackageException)
+        {
+            throw new ReflowException("The file could not be opened as a Word document: " + e.Message, e);
+        }
     }
 
     //Opens a copy of the bytes for editing. The wrapper saves to the stream when it is disposed.

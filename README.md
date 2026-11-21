@@ -17,7 +17,7 @@ An experiment. Nothing is published or deployed.
 | Spike: does Graph's conversion update dirty TOC and `PAGEREF` fields? | Done: **no**, only `PAGE` is recalculated (`docs/spike-graph-pdf-fields.md`) |
 | Two-pass write-back of body fields (`WordReflower`, PdfPig): TOC, `PAGEREF`, body `PAGE`/`NUMPAGES`/`SECTIONPAGES` | Done: unit-tested, and checked against Graph (TOC 1, 3, 8, 10 after 2 conversions) |
 | Excel recalculation (`ExcelRecalculator`): persistent workbook session, full calculation, saved cached values | Done: unit-tested, and checked against Graph (stale `0`s became 6, 11 and 60, across sheets) |
-| Azure Functions host (`src/E2e4.Office.Reflow.Functions`): jobs over HTTP, a queue worker, clean-up timer | Built and unit-tested; not yet run (needs Core Tools and Azurite) or deployed |
+| Azure Functions host (`src/E2e4.Office.Reflow.Functions`): jobs over HTTP, a queue worker, clean-up timer | Done: unit-tested, and run locally (Core Tools 4.17, Azurite) against Graph: docx, pdf (TOC 1, 3, 8, 10) and recalc jobs, error answers and the clean-up. Not deployed |
 | Bicep (Flex Consumption, storage, Application Insights, managed identity with `Sites.Selected`) | Planned |
 
 ## Limits
@@ -60,7 +60,8 @@ day and any Graph job folder left behind after an hour. Jobs live in the functio
 In Azure the app signs in to Graph with its managed identity, and `Reflow__Drive` must name the one site's drive it is granted
 (`drives/{id}`). To run it locally, copy `local.settings.example.json` to `local.settings.json`, start Azurite, set
 `Reflow__DeveloperClientId` and `Reflow__DeveloperTenantId` (Graph calls then sign in through the browser), and run `func start` in the
-project folder. The demo talks to it with `--service http://localhost:7071/api`.
+project folder. The demo talks to it with `--service http://localhost:7071/api`. The host's first Graph call after it starts opens the
+browser sign-in, and waits until you finish it.
 
 ## Build and test
 
