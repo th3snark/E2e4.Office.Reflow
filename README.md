@@ -18,7 +18,7 @@ An experiment. Nothing is published or deployed.
 | Two-pass write-back of body fields (`WordReflower`, PdfPig): TOC, `PAGEREF`, body `PAGE`/`NUMPAGES`/`SECTIONPAGES` | Done: unit-tested, and checked against Graph (TOC 1, 3, 8, 10 after 2 conversions) |
 | Excel recalculation (`ExcelRecalculator`): persistent workbook session, full calculation, saved cached values | Done: unit-tested, and checked against Graph (stale `0`s became 6, 11 and 60, across sheets) |
 | Azure Functions host (`src/E2e4.Office.Reflow.Functions`): jobs over HTTP, a queue worker, clean-up timer | Done: unit-tested, and run locally (Core Tools 4.17, Azurite) against Graph: docx, pdf (TOC 1, 3, 8, 10) and recalc jobs, error answers and the clean-up. Not deployed |
-| Bicep (`infra/main.bicep`) and the Graph grant (`infra/Grant-GraphSite.ps1`) | Written; `az bicep build` and `lint` pass. Not yet deployed |
+| Bicep (`infra/main.bicep`) and the Graph grant (`infra/Grant-GraphSite.ps1`) | Deployed to `rg-e2e4-office-reflow` (UK South); identity granted `Sites.Selected` and one site. Code not yet published |
 
 ## Limits
 
@@ -84,12 +84,15 @@ az deployment group what-if --resource-group rg-e2e4-office-reflow --template-fi
 az deployment group create --resource-group rg-e2e4-office-reflow --template-file infra/main.bicep --query properties.outputs
 ```
 
-1. Create an empty SharePoint site for the jobs, such as "E2e4 Reflow Jobs".
+1. Create an empty SharePoint site for the jobs, such as "E2e4 Reflow Jobs", in the SharePoint admin centre (Sites, Active sites,
+   Create; the "Standard team" template is enough). Graph's beta `POST /sites` answered 500 for every template when this was tried.
 2. Grant the identity that site, using the `principalId` the deployment printed (needs `Install-Module Microsoft.Graph.Authentication`,
    and an administrator's consent the first time):
    ```
    ./infra/Grant-GraphSite.ps1 -SiteUrl https://<tenant>.sharepoint.com/sites/<site> -PrincipalId <principalId>
    ```
+   It reuses an existing `Connect-MgGraph` session. Where the Windows sign-in broker cannot open a window (a background shell),
+   connect first with a device code and those scopes, then run it.
 3. Deploy again with the drive it printed, so `Reflow__Drive` is set (every later deployment needs the parameter too):
    ```
    az deployment group create --resource-group rg-e2e4-office-reflow --template-file infra/main.bicep --parameters graphDrive=drives/<id>

@@ -45,7 +45,10 @@ if (-not (Get-Module -ListAvailable Microsoft.Graph.Authentication)) {
     throw 'This script needs the Microsoft Graph PowerShell SDK: Install-Module Microsoft.Graph.Authentication -Scope CurrentUser'
 }
 Import-Module Microsoft.Graph.Authentication
-Connect-MgGraph -NoWelcome -Scopes 'AppRoleAssignment.ReadWrite.All', 'Application.Read.All', 'Sites.FullControl.All'
+# Reuses a connection the caller already made (Connect-MgGraph, with these scopes) rather than signing in again.
+if (-not (Get-MgContext)) {
+    Connect-MgGraph -NoWelcome -Scopes 'AppRoleAssignment.ReadWrite.All', 'Application.Read.All', 'Sites.FullControl.All'
+}
 
 function Invoke-Graph([string] $Method, [string] $Path, $Body) {
     $uri = 'https://graph.microsoft.com/v1.0/' + $Path
