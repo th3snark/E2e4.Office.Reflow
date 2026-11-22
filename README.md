@@ -48,7 +48,18 @@ dotnet run --project demo/E2e4.Office.Reflow.Demo -- book.xlsx --recalc recalcul
 ```
 
 `--recalc` recalculates every formula and saves the values. `--docx` fills in the layout-dependent body fields; `--pdf` converts (the reflowed document when both are given). Page numbers are
-physical page positions: a section that restarts or reformats its numbering gets a warning.
+physical page positions: a section that restarts or reformats its numbering gets a warning. They are written in the field's own `\*`
+format (`PAGE \* ROMAN` gives `IV`, and `ALPHABETIC`, `Ordinal`, `CardText`, `OrdText`, `ArabicDash` and `Hex` work too).
+
+What a reflow fills in, and what it leaves as it was, was tested field by field against Graph:
+
+| Fields | After a reflow |
+|---|---|
+| `PAGE`, `NUMPAGES`, `PAGEREF`, TOC and table-of-figures page numbers in the body; `SECTIONPAGES` in a one-section document | Filled in by Reflow |
+| `PAGE`, `NUMPAGES`, `PAGEREF`, `STYLEREF`, `SECTION`, `SECTIONPAGES` in headers and footers | Right when rendered (Graph recalculates them; the `.docx` keeps the stored results) |
+| `REF`, `SEQ`, `DATE`, `AUTHOR`, `DOCPROPERTY`, `NUMWORDS`, `IF` in the body | Right only if whoever wrote the document worked them out (E2e4.OpenXml.Wrappers: `Fields.Update()`) |
+| `SECTIONPAGES` in the body of a document with several sections, `PAGEREF \p`, `STYLEREF` in the body, `INDEX`, and fields in footnotes, endnotes and text boxes | Left as they were |
+| `DATE`, `AUTHOR`, `FILENAME` in headers and footers | Left as they were (Graph does not recalculate them) |
 
 The client id is an Entra app registration (single tenant, public client with the `http://localhost` redirect URI) with the delegated
 `Files.ReadWrite` permission. You sign in through the browser, and the document passes through your own OneDrive.

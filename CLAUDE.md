@@ -18,6 +18,9 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   `Word/WordReflower` fills in body fields. Graph recalculates header and footer fields but prints body fields' stored results
   (`docs/spike-graph-pdf-fields.md`), so each pass converts a copy with 1-point markers (at `PAGEREF` bookmarks, and as body `PAGE`
   results), finds them with PdfPig (`Word/PdfPages`), and writes the pages into the clean document until a pass changes nothing.
+  In the marked copy, header and footer `STYLEREF`/`REF` fields are unlinked: the renderer recalculates them, and a running head would
+  otherwise copy a heading's marker onto other pages. `Word/PageNumberFormat` writes results in the field's `\*` format (ROMAN, roman,
+  ALPHABETIC, Ordinal, CardText and so on); an unsupported one gives digits and a warning. `FakePaginator` emulates running heads.
   `Graph/GraphJobCleaner` deletes job folders older than a given age. `OfficeReflower` is the front-end entry point: by extension it
   reflows a Word document (optionally plus a PDF) or recalculates a workbook, refusing anything else or a Word file over 2 MB.
 - `tests/E2e4.Office.Reflow.Test/` holds the xUnit tests for both the library and the host. Graph is faked with `FakeGraphHandler`

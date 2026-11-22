@@ -153,4 +153,82 @@ public sealed class WordReflowerTest
         Assert.Equal(3, result.Conversions);
         Assert.Equal("8", FieldsOf(result.Document).Single(f => f.Code.StartsWith("NUMPAGES", StringComparison.Ordinal)).Result);
     }
+
+    //A title page with the table of contents, then chapter 1 on page 2 and chapter 2 on page 3, under a running head (a header with
+    //STYLEREF "Heading 1"). On page 1 the running head shows chapter 1, the first heading after it.
+    private static byte[] CreateDocumentWithRunningHead()
+    {
+        using MemoryStream stream = new();
+        using (WordprocessingDocumentWrapper d = WordprocessingDocumentWrapper.Create(stream, true, false))
+        {
+            d.Paragraphs[0].Range.Text = "Report";
+            ParagraphWrapper contents = d.Paragraphs.Add();
+            contents.Range.Text = string.Empty;
+            for (int chapter = 1; chapter <= 2; chapter++)
+            {
+                d.Paragraphs.Add().Range.InsertBreak(BreakType.PageBreak);
+                ParagraphWrapper heading = d.Paragraphs.Add();
+                heading.Range.Text = "Chapter " + chapter;
+                heading.Style = "Heading 1";
+                d.Paragraphs.Add().Range.Text = "Text of chapter " + chapter + ".";
+            }
+            d.TablesOfContents.Add(d.Range(contents.Range.Start, contents.Range.Start));
+
+            RangeWrapper header = d.Sections[0].Headers[HeaderFooterIndex.Primary].Range;
+            header.Text = "Running head: ";
+            header.Fields.Add(header, "STYLEREF \"Heading 1\"").Result.Text = "?";
+        }
+        return stream.ToArray();
+    }
+
+    [Fact]
+    public async Task Reflow_IsNotMisledByARunningHeadThatQuotesTheHeadings()
+    {
+        WordReflowResult result = await new WordReflower(_renderer).ReflowAsync(CreateDocumentWithRunningHead(), "running.docx");
+
+        Assert.Equal(["2", "3"], FieldsOf(result.Document).Where(f => f.Code.StartsWith("PAGEREF", StringComparison.Ordinal)).Select(f => f.Result));
+        Assert.Empty(result.Warnings);
+    }
+
+    [Fact]
+    public async Task Reflow_KeepsTheRunningHeadAsAFieldInTheResult()
+    {
+        WordReflowResult result = await new WordReflower(_renderer).ReflowAsync(CreateDocumentWithRunningHead(), "running.docx");
+
+        using MemoryStream stream = new(result.Document);
+        using WordprocessingDocumentWrapper d = WordprocessingDocumentWrapper.Open(stream, false);
+        FieldWrapper runningHead = Assert.Single(d.Sections[0].Headers[HeaderFooterIndex.Primary].Range.Fields);
+        Assert.Equal("STYLEREF \"Heading 1\"", runningHead.Code.Text.Trim());
+    }
+
+    [Fact]
+    public async Task Reflow_WritesNumbersInTheFieldsFormat()
+    {
+        byte[] document;
+        using (MemoryStream stream = new())
+        {
+            using (WordprocessingDocumentWrapper d = WordprocessingDocumentWrapper.Create(stream, true, false))
+            {
+                string[] codes = ["PAGE \\* ROMAN", "NUMPAGES \\* roman \\* MERGEFORMAT", "PAGEREF Target \\* ALPHABETIC \\h", "NUMPAGES \\* CardText \\* FirstCap", "NUMPAGES \\* DollarText"];
+                d.Paragraphs[0].Range.Text = "Formats";
+                foreach (string code in codes)
+                {
+                    ParagraphWrapper p = d.Paragraphs.Add();
+                    p.Range.Text = code + ": ";
+                    d.Fields.Add(p.Range, code).Result.Text = "?";
+                }
+                d.Paragraphs.Add().Range.InsertBreak(BreakType.PageBreak);
+                d.Paragraphs.Add().Range.InsertBreak(BreakType.PageBreak);
+                ParagraphWrapper target = d.Paragraphs.Add();
+                target.Range.Text = "The target";
+                d.Bookmarks.Add("Target", target.Range);
+            }
+            document = stream.ToArray();
+        }
+
+        WordReflowResult result = await new WordReflower(_renderer).ReflowAsync(document, "formats.docx");
+
+        Assert.Equal(["I", "iii", "C", "Three", "3"], FieldsOf(result.Document).Select(f => f.Result));
+        Assert.Equal(["The \\* DollarText number format is not supported; those numbers are written in digits."], result.Warnings);
+    }
 }

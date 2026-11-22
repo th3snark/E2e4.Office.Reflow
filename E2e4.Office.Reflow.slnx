@@ -25,7 +25,10 @@
     <Project Path="tests/E2e4.Office.Reflow.Test/E2e4.Office.Reflow.Test.csproj" />
   </Folder>
   <Folder Name="/desktop/">
-    <Project Path="desktop/E2e4.Office.Reflow.Desktop/E2e4.Office.Reflow.Desktop.csproj" />
+    <Project Path="desktop/E2e4.Office.Reflow.Desktop/E2e4.Office.Reflow.Desktop.csproj">
+      <!-- WinUI has no Any CPU build: the solution's Any CPU builds the app for x64. -->
+      <Platform Solution="*|Any CPU" Project="x64" />
+    </Project>
   </Folder>
   <Folder Name="/demo/">
     <Project Path="demo/E2e4.Office.Reflow.Demo/E2e4.Office.Reflow.Demo.csproj" />

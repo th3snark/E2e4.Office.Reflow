@@ -33,7 +33,7 @@ public sealed partial class WordReflower
         PageCount,
     }
 
-    private sealed record Target(int FieldIndex, Kind Kind, string? Marker);
+    private sealed record Target(int FieldIndex, Kind Kind, string? Marker, string Code);
 
     private readonly IReflowService _converter;
     private readonly int _maximumPasses;
@@ -156,21 +156,21 @@ public sealed partial class WordReflower
                             marker = MarkerFor(bookmarkMarkers.Count + 1);
                             bookmarkMarkers[name] = marker;
                         }
-                        targets.Add(new Target(i, Kind.PageOfBookmark, marker));
+                        targets.Add(new Target(i, Kind.PageOfBookmark, marker, field.Code.Text));
                         break;
                     case FieldType.Page:
                         string pageMarker = MarkerFor(1000 + i);
                         field.Result.Text = pageMarker;
                         field.Result.Font.Size = 1;
-                        targets.Add(new Target(i, Kind.PageOfField, pageMarker));
+                        targets.Add(new Target(i, Kind.PageOfField, pageMarker, field.Code.Text));
                         break;
                     case FieldType.NumPages:
-                        targets.Add(new Target(i, Kind.PageCount, null));
+                        targets.Add(new Target(i, Kind.PageCount, null, field.Code.Text));
                         break;
                     case FieldType.SectionPages:
                         if (sections == 1)
                         {
-                            targets.Add(new Target(i, Kind.PageCount, null));
+                            targets.Add(new Target(i, Kind.PageCount, null, field.Code.Text));
                         }
                         else
                         {
@@ -187,8 +187,39 @@ public sealed partial class WordReflower
                 wrapper.Range(start, start).InsertBefore(marker);
                 wrapper.Range(start, start + marker.Length).Font.Size = 1;
             }
+
+            UnlinkQuotingFields(wrapper);
         }
         return (stream.ToArray(), targets);
+    }
+
+    //The renderer recalculates header and footer fields. A STYLEREF there (a running head) or a REF copies body text, and with it any
+    //marker at the start of a heading or bookmark, onto other pages, where it would be found first. In the marked copy only, such fields
+    //become plain text: their stored result, which the clean document keeps as a field.
+    private static void UnlinkQuotingFields(WordprocessingDocumentWrapper wrapper)
+    {
+        foreach (SectionWrapper section in wrapper.Sections)
+        {
+            foreach (HeaderFooterWrapperCollection stories in new[] { section.Headers, section.Footers })
+            {
+                foreach (HeaderFooterIndex index in Enum.GetValues<HeaderFooterIndex>())
+                {
+                    //Range creates a header or footer that does not exist, so only existing ones are read.
+                    HeaderFooterWrapper story = stories[index];
+                    if (!story.Exists)
+                    {
+                        continue;
+                    }
+                    foreach (FieldWrapper field in story.Range.Fields.ToList())
+                    {
+                        if (field.Type is FieldType.StyleRef or FieldType.Ref)
+                        {
+                            field.Unlink();
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private static string? BookmarkOf(FieldWrapper field, List<string>? warnings)
@@ -220,11 +251,22 @@ public sealed partial class WordReflower
     private static Dictionary<int, string> Measure(List<Target> targets, IReadOnlyList<string> pages, List<string>? warnings)
     {
         Dictionary<int, string> results = [];
+        HashSet<string> reported = new(StringComparer.Ordinal);
+        string Format(Target target, int value)
+        {
+            string text = PageNumberFormat.Apply(value, target.Code, out string? unsupported);
+            if (unsupported != null && warnings != null && reported.Add(unsupported))
+            {
+                warnings.Add(string.Format(CultureInfo.InvariantCulture, "The \\* {0} number format is not supported; those numbers are written in digits.", unsupported));
+            }
+            return text;
+        }
+
         foreach (Target target in targets)
         {
             if (target.Kind == Kind.PageCount)
             {
-                results[target.FieldIndex] = pages.Count.ToString(CultureInfo.InvariantCulture);
+                results[target.FieldIndex] = Format(target, pages.Count);
                 continue;
             }
 
@@ -242,7 +284,7 @@ public sealed partial class WordReflower
                     "Field {0}: its marker was not found in the PDF (hidden text, or a bookmark outside the body?); it is left as it is.", target.FieldIndex));
                 continue;
             }
-            results[target.FieldIndex] = page.ToString(CultureInfo.InvariantCulture);
+            results[target.FieldIndex] = Format(target, page);
         }
         return results;
     }
