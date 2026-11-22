@@ -11,7 +11,8 @@ namespace E2e4.Office.Reflow.Word;
 /// <summary>
 /// Fills in the results of a Word document's layout-dependent fields in the body, footnotes, endnotes and text boxes (<c>PAGEREF</c>,
 /// including the page numbers of a table of contents, <c>PAGE</c>, <c>NUMPAGES</c> and <c>SECTIONPAGES</c>) from where Microsoft's
-/// renderer puts things, and <c>STYLEREF</c> in the body from the document's structure.
+/// renderer puts things, <c>STYLEREF</c> in the body from the document's structure, and <c>INDEX</c> from the pages of the document's
+/// <c>XE</c> fields (<see cref="WordIndex"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -46,6 +47,12 @@ public sealed partial class WordReflower
 
         //A result that does not depend on the layout (STYLEREF in the body), worked out when marking.
         Fixed,
+
+        //An XE field: Marker is beside it, or at the start of its \r bookmark, with OtherMarker at the bookmark's end.
+        IndexEntry,
+
+        //An INDEX field, built from the IndexEntry targets.
+        Index,
     }
 
     //Section is the section the number belongs to: the field's for PAGE and SECTIONPAGES, the bookmark's for PAGEREF.
@@ -100,13 +107,13 @@ public sealed partial class WordReflower
             if (plan.Targets.All(t => t.Kind == Kind.Fixed))
             {
                 //Nothing depends on the layout, so there is nothing to convert.
-                (byte[] fixedUp, _) = Apply(current, plan.Targets.ToDictionary(t => t.FieldIndex, t => t.Value!), report);
+                (byte[] fixedUp, _) = Apply(current, plan.Targets.ToDictionary(t => t.FieldIndex, t => t.Value!), [], report);
                 return new WordReflowResult(fixedUp, pass - 1, true, warnings);
             }
 
             byte[] pdf = await _converter.ToPdfAsync(marked, fileName, cancellationToken).ConfigureAwait(false);
-            Dictionary<int, string> results = Measure(plan, PdfPages.ReadTexts(pdf), report);
-            (byte[] updated, bool changed) = Apply(current, results, report);
+            (Dictionary<int, string> results, Dictionary<int, List<IndexLine>> indexes) = Measure(plan, PdfPages.ReadTexts(pdf), report);
+            (byte[] updated, bool changed) = Apply(current, results, indexes, report);
             if (!changed)
             {
                 return new WordReflowResult(current, pass, true, warnings);
@@ -137,6 +144,17 @@ public sealed partial class WordReflower
     private static string SectionMarkerFor(int section)
     {
         return string.Format(CultureInfo.InvariantCulture, "QS{0:D4}SQ", section);
+    }
+
+    private static string EndMarkerFor(int number)
+    {
+        return string.Format(CultureInfo.InvariantCulture, "QE{0:D4}EQ", number);
+    }
+
+    //A 1-point run holding a marker, for where the wrapper's ranges cannot reach (beside an XE field, in any story).
+    private static Run MarkerRun(string marker)
+    {
+        return new Run(new RunProperties(new FontSize { Val = "2" }), new Text(marker));
     }
 
     //Paragraph by paragraph: listing the fields of a note's whole range throws in E2e4.OpenXml.Wrappers 1.9.0 (NullReferenceException in
@@ -209,6 +227,9 @@ public sealed partial class WordReflower
             int SectionAt(int position) => Math.Max(sectionStarts.FindLastIndex(start => start <= position), 0);
             List<(int Start, string Style, string Text)>? paragraphs = null;
             Dictionary<string, string> bookmarkMarkers = new(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, string> bookmarkEndMarkers = new(StringComparer.OrdinalIgnoreCase);
+            //XE fields matter only to an INDEX; without one they are not marked.
+            bool indexed = fields.Any(f => f.Field.Type == FieldType.Index);
             string BookmarkMarker(string name)
             {
                 if (!bookmarkMarkers.TryGetValue(name, out string? marker))
@@ -262,6 +283,29 @@ public sealed partial class WordReflower
                     case FieldType.SectionPages:
                         targets.Add(new Target(i, Kind.SectionPageCount, code, Section: SectionAt(anchor)));
                         break;
+                    case FieldType.IndexEntry when indexed:
+                        string? range = WordIndex.RangeBookmark(code);
+                        if (range != null && wrapper.Bookmarks.Exists(range))
+                        {
+                            if (!bookmarkEndMarkers.TryGetValue(range, out string? endMarker))
+                            {
+                                endMarker = EndMarkerFor(bookmarkEndMarkers.Count + 1);
+                                bookmarkEndMarkers[range] = endMarker;
+                            }
+                            targets.Add(new Target(i, Kind.IndexEntry, code, BookmarkMarker(range), SectionAt(wrapper.Bookmarks[range].Range.Start), endMarker));
+                            break;
+                        }
+                        if (range != null)
+                        {
+                            warnings?.Add(string.Format(CultureInfo.InvariantCulture, "XE \\r {0}: there is no bookmark of that name; the entry's own page is used.", range));
+                        }
+                        string entryMarker = MarkerFor(1000 + i);
+                        field.Range.StartElement.InsertBeforeSelf(MarkerRun(entryMarker));
+                        targets.Add(new Target(i, Kind.IndexEntry, code, entryMarker, SectionAt(anchor)));
+                        break;
+                    case FieldType.Index:
+                        targets.Add(new Target(i, Kind.Index, code));
+                        break;
                     case FieldType.StyleRef:
                         paragraphs ??= [.. wrapper.Paragraphs.Select(p => (p.Range.Start, p.Style ?? string.Empty, p.Range.Text))];
                         string? value = StyleRefValue(code, anchor, paragraphs, warnings);
@@ -278,12 +322,16 @@ public sealed partial class WordReflower
             {
                 InsertMarker(wrapper, wrapper.Bookmarks[name].Range.Start, marker);
             }
+            foreach ((string name, string marker) in bookmarkEndMarkers)
+            {
+                InsertMarker(wrapper, wrapper.Bookmarks[name].Range.End, marker);
+            }
 
             //Where each section starts: needed for SECTIONPAGES, and for page numbers when a later section restarts or reformats them. One
             //section needs none: it starts on page 1.
             bool numbered = sections.Skip(1).Any(s => s.Start != null || s.Format != sections[0].Format);
             bool needed = targets.Any(t => t.Kind == Kind.SectionPageCount)
-                || (numbered && targets.Any(t => t.Kind is Kind.PageOfField or Kind.PageOfBookmark or Kind.RelativePageOfBookmark));
+                || (numbered && targets.Any(t => t.Kind is Kind.PageOfField or Kind.PageOfBookmark or Kind.RelativePageOfBookmark or Kind.IndexEntry));
             if (wrapper.Sections.Count > 1 && needed)
             {
                 for (int s = 0; s < wrapper.Sections.Count; s++)
@@ -403,9 +451,11 @@ public sealed partial class WordReflower
         return (match.Groups["name"].Value, RelativePositionSwitch().IsMatch(code));
     }
 
-    private static Dictionary<int, string> Measure(Plan plan, IReadOnlyList<string> pages, List<string>? warnings)
+    private static (Dictionary<int, string> Results, Dictionary<int, List<IndexLine>> Indexes) Measure(Plan plan, IReadOnlyList<string> pages, List<string>? warnings)
     {
         Dictionary<int, string> results = [];
+        Dictionary<int, List<IndexLine>> indexes = [];
+        List<IndexOccurrence> occurrences = [];
         HashSet<string> reported = new(StringComparer.Ordinal);
         string Format(Target target, int value, string? sectionFormat = null)
         {
@@ -508,9 +558,33 @@ public sealed partial class WordReflower
                         ? (target.BookmarkBefore ? "above" : "below")
                         : "on page " + Format(target, bookmarkNumber.Value, SectionFormat(target.Section));
                     break;
+                case Kind.IndexEntry:
+                    int? entryPage = PageOf(target.Marker!);
+                    int? entryNumber = entryPage == null ? null : Number(entryPage.Value, target.Section);
+                    if (entryNumber == null)
+                    {
+                        NotFound(target, "its marker");
+                        break;
+                    }
+                    string? endNumber = null;
+                    if (target.OtherMarker != null && PageOf(target.OtherMarker) is int endPage && Number(endPage, target.Section) is int end)
+                    {
+                        endNumber = Format(target, end, SectionFormat(target.Section));
+                    }
+                    occurrences.Add(new IndexOccurrence(target.Code, entryPage!.Value, Format(target, entryNumber.Value, SectionFormat(target.Section)), endNumber));
+                    break;
             }
         }
-        return results;
+
+        foreach (Target target in plan.Targets.Where(t => t.Kind == Kind.Index))
+        {
+            indexes[target.FieldIndex] = WordIndex.Build(target.Code, occurrences, out List<string> unsupported);
+            foreach (string name in unsupported)
+            {
+                warnings?.Add(string.Format(CultureInfo.InvariantCulture, "INDEX {0} is not supported and is ignored.", name));
+            }
+        }
+        return (results, indexes);
     }
 
     //The pages of a section: from its first page to the page before the next section's, or to that page itself when the next section
@@ -539,7 +613,7 @@ public sealed partial class WordReflower
         return Math.Max(last - first.Value + 1, 1);
     }
 
-    private static (byte[] Document, bool Changed) Apply(byte[] document, Dictionary<int, string> results, List<string>? warnings)
+    private static (byte[] Document, bool Changed) Apply(byte[] document, Dictionary<int, string> results, Dictionary<int, List<IndexLine>> indexes, List<string>? warnings)
     {
         using MemoryStream stream = OpenCopy(document);
         bool changed = false;
@@ -561,6 +635,20 @@ public sealed partial class WordReflower
                 catch (NotSupportedException e)
                 {
                     warnings?.Add(string.Format(CultureInfo.InvariantCulture, "Field {0} ({1}): {2}", index, field.Code.Text.Trim(), e.Message));
+                }
+            }
+            foreach ((int index, List<IndexLine> lines) in indexes)
+            {
+                FieldWrapper field = fields[index];
+                string? problem = "the INDEX field is a simple field (w:fldSimple), which this does not rewrite";
+                if (field.Range.StartElement is Run begin && field.Range.EndElement is Run end
+                    && wrapper.WordprocessingDocument.MainDocumentPart is { } main)
+                {
+                    changed |= WordIndex.Write(begin, end, lines, main, out problem);
+                }
+                if (problem != null)
+                {
+                    warnings?.Add(string.Format(CultureInfo.InvariantCulture, "Field {0}: {1}; it is left as it is.", index, problem));
                 }
             }
         }

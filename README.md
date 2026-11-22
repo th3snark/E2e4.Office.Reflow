@@ -60,7 +60,8 @@ What a reflow fills in, and what it leaves as it was, was tested field by field 
 | `STYLEREF` in the body | Filled in by Reflow (the nearest paragraph in the style before the field, else after it), except with the numbering switches `\n`, `\r`, `\w`, `\s` and `\t`, or `\l` and `\p` |
 | `PAGE`, `NUMPAGES`, `PAGEREF`, `STYLEREF`, `SECTION`, `SECTIONPAGES` in headers and footers | Right when rendered (Graph recalculates them; the `.docx` keeps the stored results) |
 | `REF`, `SEQ`, `DATE`, `AUTHOR`, `DOCPROPERTY`, `NUMWORDS`, `IF` in the body | Right only if whoever wrote the document worked them out (E2e4.OpenXml.Wrappers: `Fields.Update()`) |
-| `INDEX`, and chapter numbers in page numbers ("1-3") | Left as they were (with a warning for chapter numbers) |
+| `INDEX` | Built by Reflow from the document's `XE` entries: subentries (`Main:Sub`), bold and italic page numbers (`\b`, `\i`), cross-references (`\t`), page ranges from a bookmark (`\r`), and the index's separators (`\e`, `\l`, `\g`), letter headings (`\h`) and entry type (`\f`), in Word's index styles. Other `INDEX` switches are ignored with a warning |
+| Chapter numbers in page numbers ("1-3") | Left out, with a warning |
 | `DATE`, `AUTHOR`, `FILENAME` in headers and footers | Left as they were (Graph does not recalculate them) |
 
 The client id is an Entra app registration (single tenant, public client with the `http://localhost` redirect URI) with the delegated

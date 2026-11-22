@@ -29,6 +29,11 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   `STYLEREF` in the body is worked out from the document (a `Fixed` target); a pass with only those makes no conversion.
   `FakePaginator` emulates running heads, footnotes (on the page of their reference), endnotes (last page) and section breaks; tests
   set `w:pgNumType` in the XML directly. Wrapper limits found along the way are filed in its repository (issues #88 to #92).
+  `Word/WordIndex` builds an `INDEX` from `XE` occurrences (pages found from a 1-point marker run inserted beside each `XE`, raw XML,
+  as an `XE` shows nothing; `\r` uses bookmark start and end markers) and writes it with raw OpenXml, as the wrapper only writes
+  single-paragraph results: first entry after the field's separator, one paragraph per further entry, the field's end in a paragraph
+  of its own. It adds Word's built-in "index n"/"index heading" styles when missing, writes tabs as `w:tab`, and rewrites only when
+  the text differs, so a second run is stable. `XE` fields are marked only when the document has an `INDEX`.
   `Graph/GraphJobCleaner` deletes job folders older than a given age. `OfficeReflower` is the front-end entry point: by extension it
   reflows a Word document (optionally plus a PDF) or recalculates a workbook, refusing anything else or a Word file over 2 MB.
 - `tests/E2e4.Office.Reflow.Test/` holds the xUnit tests for both the library and the host. Graph is faked with `FakeGraphHandler`
