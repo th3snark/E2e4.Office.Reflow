@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>make-examples</AssemblyName>
+    <Product>E2e4 Office Reflow Examples</Product>
+    <Description>Writes the example documents in examples/: Word documents whose layout-dependent fields hold placeholders, and a workbook with stale formula values, for trying a reflow.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="E2e4.OpenXml.Wrappers" />
+  </ItemGroup>
+
+</Project>

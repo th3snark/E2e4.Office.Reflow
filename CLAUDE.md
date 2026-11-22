@@ -57,6 +57,12 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   `Directory.Solution.targets` makes a solution restore run the SDK's post-restore hook (AZFW0108).
 - `demo/E2e4.Office.Reflow.Demo/` is the `reflow` console app. It signs in through the browser (`InteractiveBrowserCredential`) and
   calls the core library in-process, or with `--service` sends jobs to the host (`ServiceClient`).
+- `examples/` holds six example documents (five `.docx` with placeholder field results, one `.xlsx` with stale formula values) and
+  `examples/README.md`, which lists what each shows and the values a reflow gave. They are written by
+  `examples/E2e4.Office.Reflow.Examples` (`dotnet run --project examples/E2e4.Office.Reflow.Examples -- examples`); commit the
+  regenerated files with any change to it, and update the README's values after reflowing them. `Ooxml` there edits the XML for what
+  the wrapper cannot do. A section's `w:type` says how that section starts and sits in its own properties at its end, so a break before
+  a heading sets the type on the properties that follow the heading (`BreakSectionBefore`).
 - `desktop/E2e4.Office.Reflow.Desktop/` is the `Reflow` WinUI 3 app (`net11.0-windows10.0.19041.0`, unpackaged, Windows App SDK
   self-contained; Windows only). It has one window, with code-behind and no MVVM framework. Files dropped, chosen or passed on the
   command line become `ResultItem` rows and are processed one at a time through `OfficeReflower`, in-process, as the user.

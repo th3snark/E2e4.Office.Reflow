@@ -10,6 +10,8 @@ leave layout-dependent field results (`PAGE`, `NUMPAGES`, `PAGEREF`, table-of-co
 document is opened. Server-side automation of desktop Word is unsupported and does not scale, so this project uses Graph instead.
 
 [`docs/architecture.md`](docs/architecture.md) explains how the parts fit together and follows a document through each operation.
+[`examples/`](examples) has six documents to try it on (an annual report, a user guide with an index, an agreement with schedules, a
+technical report, a newsletter and a sales workbook), with what each one shows and what to look for after a reflow.
 
 ## Status
 

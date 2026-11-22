@@ -1,4 +1,4 @@
-using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 
 using Azure.Core;
@@ -16,6 +16,11 @@ namespace E2e4.Office.Reflow.Graph;
 public sealed class ExcelRecalculator
 {
     private const string SessionHeader = "workbook-session-id";
+
+    //The request bodies, written out: they never change, and serialising objects would need reflection, which trimmed, AOT and
+    //file-based apps turn off.
+    private const string CreateSessionBody = "{\"persistChanges\":true}";
+    private const string CalculateBody = "{\"calculationType\":\"Full\"}";
 
     private readonly GraphDrive _drive;
 
@@ -51,7 +56,7 @@ public sealed class ExcelRecalculator
             string session = await CreateSessionAsync(filePath, cancellationToken).ConfigureAwait(false);
             try
             {
-                await PostAsync(filePath, ":/workbook/application/calculate", new { calculationType = "Full" }, session, "recalculate the workbook", cancellationToken).ConfigureAwait(false);
+                await PostAsync(filePath, ":/workbook/application/calculate", CalculateBody, session, "recalculate the workbook", cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -71,7 +76,7 @@ public sealed class ExcelRecalculator
     {
         using HttpResponseMessage response = await _drive.SendAsync(() => new HttpRequestMessage(HttpMethod.Post, _drive.ItemUri(filePath, ":/workbook/createSession"))
         {
-            Content = JsonContent.Create(new { persistChanges = true }),
+            Content = Json(CreateSessionBody),
         }, cancellationToken).ConfigureAwait(false);
         await GraphDrive.EnsureSuccessAsync(response, "open a workbook session", cancellationToken).ConfigureAwait(false);
 
@@ -83,13 +88,18 @@ public sealed class ExcelRecalculator
         return session;
     }
 
-    private async Task PostAsync(string filePath, string suffix, object? body, string session, string action, CancellationToken cancellationToken)
+    private static StringContent Json(string body)
+    {
+        return new StringContent(body, Encoding.UTF8, "application/json");
+    }
+
+    private async Task PostAsync(string filePath, string suffix, string? body, string session, string action, CancellationToken cancellationToken)
     {
         using HttpResponseMessage response = await _drive.SendAsync(() =>
         {
             HttpRequestMessage request = new(HttpMethod.Post, _drive.ItemUri(filePath, suffix))
             {
-                Content = body == null ? new StringContent(string.Empty) : JsonContent.Create(body),
+                Content = body == null ? new StringContent(string.Empty) : Json(body),
             };
             request.Headers.Add(SessionHeader, session);
             return request;

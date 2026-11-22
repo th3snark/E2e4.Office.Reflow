@@ -533,7 +533,10 @@ internal static class WordIndex
 
         if (!existing.Contains("IndexHeading"))
         {
-            styles.Append(Define("IndexHeading", "index heading", "Index1", new StyleRunProperties(new Bold())));
+            //Set tight, as Word sets an index: no space after entries, a little before each letter heading.
+            styles.Append(Define("IndexHeading", "index heading", "Index1",
+                new StyleParagraphProperties(new SpacingBetweenLines { Before = "120", After = "0" })));
+            styles.Elements<Style>().Last().Append(new StyleRunProperties(new Bold()));
         }
         for (int level = 1; level <= Math.Max(levels, 1); level++)
         {
@@ -542,7 +545,7 @@ internal static class WordIndex
             {
                 string indent = (220 * level).ToString(CultureInfo.InvariantCulture);
                 styles.Append(Define(id, "index " + level.ToString(CultureInfo.InvariantCulture), "Normal",
-                    new StyleParagraphProperties(new Indentation { Left = indent, Hanging = "220" })));
+                    new StyleParagraphProperties(new SpacingBetweenLines { After = "0" }, new Indentation { Left = indent, Hanging = "220" })));
             }
         }
     }

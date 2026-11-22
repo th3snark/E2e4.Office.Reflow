@@ -30,6 +30,10 @@
       <Platform Solution="*|Any CPU" Project="x64" />
     </Project>
   </Folder>
+  <Folder Name="/examples/">
+    <File Path="examples/README.md" />
+    <Project Path="examples/E2e4.Office.Reflow.Examples/E2e4.Office.Reflow.Examples.csproj" />
+  </Folder>
   <Folder Name="/demo/">
     <Project Path="demo/E2e4.Office.Reflow.Demo/E2e4.Office.Reflow.Demo.csproj" />
   </Folder>
