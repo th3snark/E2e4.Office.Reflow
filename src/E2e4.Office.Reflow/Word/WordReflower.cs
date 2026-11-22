@@ -57,7 +57,47 @@ public sealed partial class WordReflower
 
     //Section is the section the number belongs to: the field's for PAGE and SECTIONPAGES, the bookmark's for PAGEREF.
     private sealed record Target(int FieldIndex, Kind Kind, string Code, string? Marker = null, int Section = 0, string? OtherMarker = null,
-        bool BookmarkBefore = false, string? Value = null);
+        bool BookmarkBefore = false, string? Value = null, IndexScope? Scope = null);
+
+    //What an INDEX takes from where things are in the document: the XE fields within its \b bookmark (null for all), and each XE field's
+    //chapter number from its \s SEQ field (null without \s), joined to the page number by \d.
+    private sealed record IndexScope(HashSet<int>? Included, Dictionary<int, string>? Chapters, string Separator);
+
+    //The body's paragraphs, for STYLEREF: where each starts, its style and text, and their list numbers.
+    private sealed class BodyParagraphs
+    {
+        public BodyParagraphs(WordprocessingDocumentWrapper wrapper)
+        {
+            List<ParagraphWrapper> paragraphs = [.. wrapper.Paragraphs];
+            Starts = [.. paragraphs.Select(p => p.Range.Start)];
+            Styles = [.. paragraphs.Select(p => p.Style ?? string.Empty)];
+            Texts = [.. paragraphs.Select(p => p.Range.Text)];
+            Numbers = new ParagraphNumbers(paragraphs);
+        }
+
+        public List<int> Starts { get; }
+
+        public List<string> Styles { get; }
+
+        public List<string> Texts { get; }
+
+        public ParagraphNumbers Numbers { get; }
+
+        //The paragraph a position is in.
+        public int At(int position)
+        {
+            return Starts.FindLastIndex(start => start <= position);
+        }
+
+        //The heading level of a paragraph: n for the built-in "Heading n" styles, 0 for any other.
+        public int HeadingLevel(int index)
+        {
+            string style = Styles[index].Replace(" ", string.Empty, StringComparison.Ordinal);
+            return style.StartsWith("Heading", StringComparison.OrdinalIgnoreCase) && int.TryParse(style.AsSpan(7), NumberStyles.Integer, CultureInfo.InvariantCulture, out int level)
+                ? level
+                : 0;
+        }
+    }
 
     //A section's page numbering: the number it restarts at (null to carry on), its format as a \* switch, and whether it starts on the
     //same page as the one before (a continuous break).
@@ -132,9 +172,8 @@ public sealed partial class WordReflower
     [GeneratedRegex(@"^\s*STYLEREF\s+(?:""(?<style>[^""]*)""|(?<style>[^\s\\]+))", RegexOptions.IgnoreCase)]
     private static partial Regex StyleRefPattern();
 
-    //STYLEREF switches that need paragraph numbering or the page (\l in a header): not worked out.
-    [GeneratedRegex(@"\\[nrwslpt]\b", RegexOptions.IgnoreCase)]
-    private static partial Regex StyleRefUnsupportedSwitch();
+    [GeneratedRegex(@"\\(?<name>[A-Za-z])")]
+    private static partial Regex FieldSwitch();
 
     private static string MarkerFor(int number)
     {
@@ -225,11 +264,22 @@ public sealed partial class WordReflower
             List<(FieldWrapper Field, int Anchor)> fields = FieldsOf(wrapper);
             List<int> sectionStarts = [.. wrapper.Sections.Select(s => s.Range.Start)];
             int SectionAt(int position) => Math.Max(sectionStarts.FindLastIndex(start => start <= position), 0);
-            List<(int Start, string Style, string Text)>? paragraphs = null;
+            BodyParagraphs? paragraphs = null;
             Dictionary<string, string> bookmarkMarkers = new(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, string> bookmarkEndMarkers = new(StringComparer.OrdinalIgnoreCase);
             //XE fields matter only to an INDEX; without one they are not marked.
             bool indexed = fields.Any(f => f.Field.Type == FieldType.Index);
+            //Every position is read before anything is marked, so that markers do not move what is measured: the loop below only records
+            //the changes, which are made after it.
+            List<Action> edits = [];
+            void MarkResult(FieldWrapper field, string marker)
+            {
+                edits.Add(() =>
+                {
+                    field.Result.Text = marker;
+                    field.Result.Font.Size = 1;
+                });
+            }
             string BookmarkMarker(string name)
             {
                 if (!bookmarkMarkers.TryGetValue(name, out string? marker))
@@ -261,8 +311,7 @@ public sealed partial class WordReflower
                         if (relative)
                         {
                             string fieldMarker = MarkerFor(1000 + i);
-                            field.Result.Text = fieldMarker;
-                            field.Result.Font.Size = 1;
+                            MarkResult(field, fieldMarker);
                             targets.Add(new Target(i, Kind.RelativePageOfBookmark, code, fieldMarker, SectionAt(bookmarkStart), BookmarkMarker(name),
                                 BookmarkBefore: bookmarkStart < anchor));
                         }
@@ -273,8 +322,7 @@ public sealed partial class WordReflower
                         break;
                     case FieldType.Page:
                         string pageMarker = MarkerFor(1000 + i);
-                        field.Result.Text = pageMarker;
-                        field.Result.Font.Size = 1;
+                        MarkResult(field, pageMarker);
                         targets.Add(new Target(i, Kind.PageOfField, code, pageMarker, SectionAt(anchor)));
                         break;
                     case FieldType.NumPages:
@@ -300,14 +348,16 @@ public sealed partial class WordReflower
                             warnings?.Add(string.Format(CultureInfo.InvariantCulture, "XE \\r {0}: there is no bookmark of that name; the entry's own page is used.", range));
                         }
                         string entryMarker = MarkerFor(1000 + i);
-                        field.Range.StartElement.InsertBeforeSelf(MarkerRun(entryMarker));
+                        OpenXmlElement entryStart = field.Range.StartElement;
+                        edits.Add(() => entryStart.InsertBeforeSelf(MarkerRun(entryMarker)));
                         targets.Add(new Target(i, Kind.IndexEntry, code, entryMarker, SectionAt(anchor)));
                         break;
                     case FieldType.Index:
-                        targets.Add(new Target(i, Kind.Index, code));
+                        paragraphs ??= new BodyParagraphs(wrapper);
+                        targets.Add(new Target(i, Kind.Index, code, Scope: IndexScopeOf(wrapper, code, fields, paragraphs, warnings)));
                         break;
                     case FieldType.StyleRef:
-                        paragraphs ??= [.. wrapper.Paragraphs.Select(p => (p.Range.Start, p.Style ?? string.Empty, p.Range.Text))];
+                        paragraphs ??= new BodyParagraphs(wrapper);
                         string? value = StyleRefValue(code, anchor, paragraphs, warnings);
                         if (value != null)
                         {
@@ -315,6 +365,11 @@ public sealed partial class WordReflower
                         }
                         break;
                 }
+            }
+
+            foreach (Action edit in edits)
+            {
+                edit();
             }
 
             //The markers go in after the fields are listed, and in their own 1-point run so that they barely change the layout.
@@ -378,9 +433,10 @@ public sealed partial class WordReflower
         return sections;
     }
 
-    //STYLEREF in the body, as Word works it out there: the text of the nearest paragraph in the style, looking back from the field and then
-    //forward. Null (with a warning) for what is not worked out: switches about numbering or position, or no paragraph in the style.
-    private static string? StyleRefValue(string code, int anchor, List<(int Start, string Style, string Text)> paragraphs, List<string>? warnings)
+    //STYLEREF in the body, as Word works it out there: the nearest paragraph in the style, looking back from the field and then forward.
+    //Its text; or with \n, \r or \w its list number (\t without literal words); with \p "above" or "below" (after the number, if
+    //one is asked for). \l only matters in a header or footer. Null (with a warning) when no paragraph has the style.
+    private static string? StyleRefValue(string code, int anchor, BodyParagraphs paragraphs, List<string>? warnings)
     {
         Match match = StyleRefPattern().Match(code);
         if (!match.Success)
@@ -388,26 +444,132 @@ public sealed partial class WordReflower
             return null;
         }
         string style = match.Groups["style"].Value;
-        string rest = code[match.Length..];
-        if (StyleRefUnsupportedSwitch().Match(rest) is { Success: true } unsupported)
+        HashSet<char> switches = [.. FieldSwitch().Matches(code[match.Length..]).Select(m => char.ToLowerInvariant(m.Groups["name"].Value[0]))];
+        foreach (char other in switches.Where(c => !"nrwtpl".Contains(c, StringComparison.Ordinal)))
         {
-            warnings?.Add(string.Format(CultureInfo.InvariantCulture, "STYLEREF \"{0}\" {1} is left as it is.", style, unsupported.Value));
-            return null;
+            warnings?.Add(string.Format(CultureInfo.InvariantCulture, "STYLEREF \\{0} is not supported and is ignored.", other));
         }
 
         static string Normal(string name) => name.Replace(" ", string.Empty, StringComparison.Ordinal);
-        bool InStyle((int Start, string Style, string Text) p) => string.Equals(Normal(p.Style), Normal(style), StringComparison.OrdinalIgnoreCase);
-        (int Start, string Style, string Text) found = paragraphs.LastOrDefault(p => p.Start <= anchor && InStyle(p));
-        if (found.Text == null)
+        bool InStyle(int i) => string.Equals(Normal(paragraphs.Styles[i]), Normal(style), StringComparison.OrdinalIgnoreCase);
+        int here = paragraphs.At(anchor);
+        int found = -1;
+        for (int i = here; i >= 0 && found < 0; i--)
         {
-            found = paragraphs.FirstOrDefault(p => p.Start > anchor && InStyle(p));
+            found = InStyle(i) ? i : -1;
         }
-        if (found.Text == null)
+        for (int i = here + 1; i < paragraphs.Styles.Count && found < 0; i++)
+        {
+            found = InStyle(i) ? i : -1;
+        }
+        if (found < 0)
         {
             warnings?.Add(string.Format(CultureInfo.InvariantCulture, "STYLEREF \"{0}\": no paragraph has that style; it is left as it is.", style));
             return null;
         }
-        return PageNumberFormat.ApplyCase(found.Text.TrimEnd('\r', '\a', '\n'), code);
+
+        char? numbering = "wrn".Where(switches.Contains).Select(c => (char?)c).FirstOrDefault();
+        string value = numbering is char context
+            ? paragraphs.Numbers.Number(found, context, here, switches.Contains('t'))
+            : PageNumberFormat.ApplyCase(paragraphs.Texts[found].TrimEnd('\r', '\a', '\n'), code);
+        if (switches.Contains('p'))
+        {
+            string position = found <= here ? "above" : "below";
+            value = numbering == null ? position : value + " " + position;
+        }
+        return value;
+    }
+
+    //What an INDEX field takes from the document's structure: its \b bookmark's XE fields, and its \s SEQ field's number at each XE field.
+    private static IndexScope IndexScopeOf(WordprocessingDocumentWrapper wrapper, string code, List<(FieldWrapper Field, int Anchor)> fields,
+        BodyParagraphs paragraphs, List<string>? warnings)
+    {
+        Dictionary<char, string?> switches = WordIndex.IndexSwitches(code);
+        HashSet<int>? included = null;
+        if (switches.TryGetValue('b', out string? bookmark))
+        {
+            if (bookmark != null && wrapper.Bookmarks.Exists(bookmark))
+            {
+                RangeWrapper range = wrapper.Bookmarks[bookmark].Range;
+                included = [.. Enumerable.Range(0, fields.Count)
+                    .Where(i => fields[i].Field.Type == FieldType.IndexEntry && fields[i].Anchor >= range.Start && fields[i].Anchor <= range.End)];
+            }
+            else
+            {
+                warnings?.Add(string.Format(CultureInfo.InvariantCulture, "INDEX \\b {0}: there is no bookmark of that name; every entry is used.", bookmark));
+            }
+        }
+
+        Dictionary<int, string>? chapters = null;
+        if (switches.TryGetValue('s', out string? identifier) && identifier != null)
+        {
+            chapters = Chapters(identifier, fields, paragraphs);
+        }
+        return new IndexScope(included, chapters, switches.GetValueOrDefault('d') ?? "-");
+    }
+
+    //The value of the SEQ identifier at each XE field, counting through the document as Word does: each SEQ field adds one, \c repeats
+    //the last number, \r n starts again at n, and \s n starts again at 0 after each heading of level n or higher.
+    private static Dictionary<int, string> Chapters(string identifier, List<(FieldWrapper Field, int Anchor)> fields, BodyParagraphs paragraphs)
+    {
+        List<(int Position, int Order, int Field, int Heading)> events = [];
+        int resetLevel = 0;
+        for (int i = 0; i < fields.Count; i++)
+        {
+            FieldType type = fields[i].Field.Type;
+            if (type == FieldType.Sequence && string.Equals(WordIndex.Sequence(fields[i].Field.Code.Text).Identifier, identifier, StringComparison.OrdinalIgnoreCase))
+            {
+                events.Add((fields[i].Anchor, i + 1, i, 0));
+                if (WordIndex.Sequence(fields[i].Field.Code.Text).Switches.GetValueOrDefault('s') is string level
+                    && int.TryParse(level, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n))
+                {
+                    resetLevel = Math.Max(resetLevel, n);
+                }
+            }
+            else if (type == FieldType.IndexEntry)
+            {
+                events.Add((fields[i].Anchor, i + 1, i, 0));
+            }
+        }
+        for (int p = 0; p < paragraphs.Starts.Count; p++)
+        {
+            if (paragraphs.HeadingLevel(p) is > 0 and int heading)
+            {
+                events.Add((paragraphs.Starts[p], 0, -1, heading));
+            }
+        }
+
+        Dictionary<int, string> chapters = [];
+        int counter = 0;
+        string format = string.Empty;
+        foreach ((int _, int _, int field, int heading) in events.OrderBy(e => e.Position).ThenBy(e => e.Order))
+        {
+            if (field < 0)
+            {
+                if (heading <= resetLevel)
+                {
+                    counter = 0;
+                }
+                continue;
+            }
+            string fieldCode = fields[field].Field.Code.Text;
+            if (fields[field].Field.Type == FieldType.IndexEntry)
+            {
+                chapters[field] = PageNumberFormat.Apply(counter, format, out _);
+                continue;
+            }
+            Dictionary<char, string?> seq = WordIndex.Sequence(fieldCode).Switches;
+            if (seq.GetValueOrDefault('r') is string restart && int.TryParse(restart, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
+            {
+                counter = value;
+            }
+            else if (!seq.ContainsKey('c'))
+            {
+                counter++;
+            }
+            format = fieldCode;
+        }
+        return chapters;
     }
 
     //The renderer recalculates header and footer fields. A STYLEREF there (a running head) or a REF copies body text, and with it any
@@ -571,14 +733,21 @@ public sealed partial class WordReflower
                     {
                         endNumber = Format(target, end, SectionFormat(target.Section));
                     }
-                    occurrences.Add(new IndexOccurrence(target.Code, entryPage!.Value, Format(target, entryNumber.Value, SectionFormat(target.Section)), endNumber));
+                    occurrences.Add(new IndexOccurrence(target.FieldIndex, target.Code, entryPage!.Value, Format(target, entryNumber.Value, SectionFormat(target.Section)), endNumber));
                     break;
             }
         }
 
         foreach (Target target in plan.Targets.Where(t => t.Kind == Kind.Index))
         {
-            indexes[target.FieldIndex] = WordIndex.Build(target.Code, occurrences, out List<string> unsupported);
+            //This index's entries: those in its \b bookmark, each page number with its \s chapter number.
+            IndexScope scope = target.Scope!;
+            List<IndexOccurrence> entries = [.. occurrences
+                .Where(o => scope.Included == null || scope.Included.Contains(o.FieldIndex))
+                .Select(o => scope.Chapters != null && scope.Chapters.TryGetValue(o.FieldIndex, out string? chapter)
+                    ? o with { Number = chapter + scope.Separator + o.Number, EndNumber = o.EndNumber == null ? null : chapter + scope.Separator + o.EndNumber }
+                    : o)];
+            indexes[target.FieldIndex] = WordIndex.Build(target.Code, entries, out List<string> unsupported);
             foreach (string name in unsupported)
             {
                 warnings?.Add(string.Format(CultureInfo.InvariantCulture, "INDEX {0} is not supported and is ignored.", name));

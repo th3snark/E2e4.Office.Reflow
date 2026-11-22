@@ -8,7 +8,7 @@ using DocumentFormat.OpenXml.Wordprocessing;
 namespace E2e4.Office.Reflow.Word;
 
 /// <summary>Where one <c>XE</c> field landed: the page number to print (or a range), and the physical page, for sorting.</summary>
-internal sealed record IndexOccurrence(string Code, int Page, string Number, string? EndNumber);
+internal sealed record IndexOccurrence(int FieldIndex, string Code, int Page, string Number, string? EndNumber);
 
 /// <summary>A run of index text, bold or italic as the <c>XE</c> field's <c>\b</c> and <c>\i</c> ask.</summary>
 internal sealed record IndexRun(string Text, bool Bold = false, bool Italic = false);
@@ -28,16 +28,34 @@ internal sealed record IndexLine(int Level, IReadOnlyList<IndexRun> Runs)
 /// number), <c>\t</c> (text instead of the page number, such as "See Fruit"), <c>\r</c> (the pages of a bookmark, as a range) and
 /// <c>\f</c> (the entry type). <c>INDEX</c>: <c>\e</c> (between an entry and its page numbers, default ", "), <c>\l</c> (between page
 /// numbers, default ", "), <c>\g</c> (in a page range, default an en dash), <c>\h</c> (letter headings, the template's "A" becoming
-/// each letter) and <c>\f</c> (only entries of that type; without it, entries without a type). <c>\c</c> (columns), <c>\z</c>
-/// (language) and <c>\y</c> change nothing here. Other switches are reported and otherwise ignored.
+/// each letter), <c>\f</c> (only entries of that type; without it, entries without a type), <c>\k</c> (between an entry and a
+/// cross-reference, default as <c>\e</c>), <c>\p</c> (only entries from one letter to another, such as "a--m") and <c>\r</c> (run-in:
+/// subentries on the main entry's line). <c>\b</c> (only entries within a bookmark) and <c>\s</c>/<c>\d</c> (chapter-page numbers from a
+/// SEQ field) are applied by the caller, which knows where the entries are. <c>\c</c> (columns), <c>\z</c> (language), <c>\a</c> and
+/// <c>\y</c> change nothing here. Other switches are reported and otherwise ignored.
 /// </remarks>
 internal static class WordIndex
 {
     private static readonly HashSet<char> XeSwitchesWithArgument = ['t', 'r', 'f', 'y'];
     private static readonly HashSet<char> IndexSwitchesWithArgument = ['e', 'l', 'g', 'h', 'f', 'c', 'z', 'b', 'd', 'k', 'p', 's', 'y'];
-    private static readonly HashSet<char> IndexSwitchesIgnored = ['c', 'z', 'y'];
+    private static readonly HashSet<char> IndexSwitchesIgnored = ['c', 'z', 'y', 'a'];
+    private const string IndexSwitchesBuilt = "elghfkprbsd";
 
     private static readonly StringComparer EntryOrder = StringComparer.Create(CultureInfo.InvariantCulture, CompareOptions.IgnoreCase);
+
+    /// <summary>The switches of an <c>INDEX</c> field, each with its argument (null for one without).</summary>
+    public static Dictionary<char, string?> IndexSwitches(string indexCode)
+    {
+        return Parse(indexCode, IndexSwitchesWithArgument).Switches;
+    }
+
+    /// <summary>The identifier and switches of a <c>SEQ</c> field: <c>\c</c> (repeat), <c>\r n</c> (reset to n), <c>\s n</c> (reset at
+    /// heading level n).</summary>
+    public static (string? Identifier, Dictionary<char, string?> Switches) Sequence(string seqCode)
+    {
+        (List<string> args, Dictionary<char, string?> switches) = Parse(seqCode, ['r', 's']);
+        return (args.Count > 0 ? args[0] : null, switches);
+    }
 
     /// <summary>The bookmark of an <c>XE</c> field's <c>\r</c> switch, or null.</summary>
     public static string? RangeBookmark(string xeCode)
@@ -52,8 +70,11 @@ internal static class WordIndex
     public static List<IndexLine> Build(string indexCode, IReadOnlyList<IndexOccurrence> occurrences, out List<string> unsupported)
     {
         (_, Dictionary<char, string?> switches) = Parse(indexCode, IndexSwitchesWithArgument);
-        unsupported = [.. switches.Keys.Where(k => !"elghf".Contains(k, StringComparison.Ordinal) && !IndexSwitchesIgnored.Contains(k)).Select(k => "\\" + k)];
+        unsupported = [.. switches.Keys.Where(k => !IndexSwitchesBuilt.Contains(k, StringComparison.Ordinal) && !IndexSwitchesIgnored.Contains(k)).Select(k => "\\" + k)];
         string entrySeparator = switches.GetValueOrDefault('e') ?? ", ";
+        string crossSeparator = switches.GetValueOrDefault('k') ?? entrySeparator;
+        bool runIn = switches.ContainsKey('r');
+        (char First, char Last)? letters = LetterRange(switches.GetValueOrDefault('p'));
         string pageSeparator = switches.GetValueOrDefault('l') ?? ", ";
         string rangeSeparator = switches.GetValueOrDefault('g') ?? "–";
         string? headingTemplate = switches.TryGetValue('h', out string? h) ? h ?? string.Empty : null;
@@ -93,6 +114,11 @@ internal static class WordIndex
         string? group = null;
         foreach (Node entry in root.Sorted())
         {
+            if (letters is (char from, char to) && GroupOf(entry.Text) is { Length: > 0 } group0
+                && (char.ToUpperInvariant(group0[0]) < from || char.ToUpperInvariant(group0[0]) > to))
+            {
+                continue;
+            }
             if (headingTemplate != null)
             {
                 string letter = GroupOf(entry.Text);
@@ -104,7 +130,14 @@ internal static class WordIndex
                     lines.Add(new IndexLine(0, [new IndexRun(heading)]));
                 }
             }
-            AddLines(entry, 1, lines, entrySeparator, pageSeparator);
+            if (runIn)
+            {
+                lines.Add(new IndexLine(1, RunIn(entry, entrySeparator, pageSeparator, crossSeparator)));
+            }
+            else
+            {
+                AddLines(entry, 1, lines, entrySeparator, pageSeparator, crossSeparator);
+            }
         }
         if (lines.Count == 0)
         {
@@ -113,25 +146,77 @@ internal static class WordIndex
         return lines;
     }
 
-    private static void AddLines(Node node, int level, List<IndexLine> lines, string entrySeparator, string pageSeparator)
+    private static void AddLines(Node node, int level, List<IndexLine> lines, string entrySeparator, string pageSeparator, string crossSeparator)
+    {
+        lines.Add(new IndexLine(level, EntryRuns(node, entrySeparator, pageSeparator, crossSeparator)));
+        foreach (Node child in node.Sorted())
+        {
+            AddLines(child, level + 1, lines, entrySeparator, pageSeparator, crossSeparator);
+        }
+    }
+
+    //An entry's text, then its page numbers (one per number, bold or italic if any XE field there asks for it), then its
+    //cross-references.
+    private static List<IndexRun> EntryRuns(Node node, string entrySeparator, string pageSeparator, string crossSeparator)
     {
         List<IndexRun> runs = [new IndexRun(node.Text)];
-        //One item per page number, bold or italic if any XE field there asks for it; then the cross-references.
-        List<IndexRun> items = [.. node.Pages
+        List<IndexRun> pages = [.. node.Pages
             .GroupBy(p => p.Number)
             .OrderBy(g => g.Min(p => p.Page))
             .Select(g => new IndexRun(g.Key, g.Any(p => p.Bold), g.Any(p => p.Italic)))];
-        items.AddRange(node.CrossReferences.Distinct(StringComparer.Ordinal).Select(c => new IndexRun(c)));
-        for (int i = 0; i < items.Count; i++)
+        for (int i = 0; i < pages.Count; i++)
         {
             runs.Add(new IndexRun(i == 0 ? entrySeparator : pageSeparator));
-            runs.Add(items[i]);
+            runs.Add(pages[i]);
         }
-        lines.Add(new IndexLine(level, runs));
-        foreach (Node child in node.Sorted())
+        bool first = true;
+        foreach (string reference in node.CrossReferences.Distinct(StringComparer.Ordinal))
         {
-            AddLines(child, level + 1, lines, entrySeparator, pageSeparator);
+            runs.Add(new IndexRun(first ? crossSeparator : pageSeparator));
+            runs.Add(new IndexRun(reference));
+            first = false;
         }
+        return runs;
+    }
+
+    //Run-in (\r): the subentries follow the main entry on its line, "Fruit: Apple, 1; Banana, 2", a level further down in brackets.
+    private static List<IndexRun> RunIn(Node node, string entrySeparator, string pageSeparator, string crossSeparator)
+    {
+        List<IndexRun> runs = EntryRuns(node, entrySeparator, pageSeparator, crossSeparator);
+        List<Node> children = [.. node.Sorted()];
+        for (int i = 0; i < children.Count; i++)
+        {
+            runs.Add(new IndexRun(i == 0 ? ": " : "; "));
+            runs.AddRange(EntryRuns(children[i], entrySeparator, pageSeparator, crossSeparator));
+            List<Node> grandchildren = [.. children[i].Sorted()];
+            if (grandchildren.Count > 0)
+            {
+                runs.Add(new IndexRun(" ("));
+                for (int j = 0; j < grandchildren.Count; j++)
+                {
+                    if (j > 0)
+                    {
+                        runs.Add(new IndexRun("; "));
+                    }
+                    runs.AddRange(RunIn(grandchildren[j], entrySeparator, pageSeparator, crossSeparator));
+                }
+                runs.Add(new IndexRun(")"));
+            }
+        }
+        return runs;
+    }
+
+    //\p "a--m" (or "a-m"): the first and last letters, upper case; null without the switch or with an argument that is not two letters.
+    private static (char First, char Last)? LetterRange(string? argument)
+    {
+        if (argument == null)
+        {
+            return null;
+        }
+        string[] ends = argument.Split(["--", "-"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return ends.Length == 2 && ends[0].Length == 1 && ends[1].Length == 1
+            ? (char.ToUpperInvariant(ends[0][0]), char.ToUpperInvariant(ends[1][0]))
+            : null;
     }
 
     private static string GroupOf(string text)

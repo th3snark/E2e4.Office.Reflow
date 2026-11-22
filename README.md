@@ -57,10 +57,10 @@ What a reflow fills in, and what it leaves as it was, was tested field by field 
 | Fields | After a reflow |
 |---|---|
 | `PAGE`, `NUMPAGES`, `SECTIONPAGES`, `PAGEREF` (including `\p`: "above", "below" or "on page n"), TOC and table-of-figures page numbers, in the body, footnotes, endnotes and text boxes | Filled in by Reflow |
-| `STYLEREF` in the body | Filled in by Reflow (the nearest paragraph in the style before the field, else after it), except with the numbering switches `\n`, `\r`, `\w`, `\s` and `\t`, or `\l` and `\p` |
+| `STYLEREF` in the body | Filled in by Reflow: the nearest paragraph in the style before the field, else after it. Its text, or its list number as displayed (`\n`), in full context (`\w`, such as "Chapter 1(a)") or relative to the field's paragraph (`\r`), without literal words (`\t`), and "above" or "below" (`\p`) |
 | `PAGE`, `NUMPAGES`, `PAGEREF`, `STYLEREF`, `SECTION`, `SECTIONPAGES` in headers and footers | Right when rendered (Graph recalculates them; the `.docx` keeps the stored results) |
 | `REF`, `SEQ`, `DATE`, `AUTHOR`, `DOCPROPERTY`, `NUMWORDS`, `IF` in the body | Right only if whoever wrote the document worked them out (E2e4.OpenXml.Wrappers: `Fields.Update()`) |
-| `INDEX` | Built by Reflow from the document's `XE` entries: subentries (`Main:Sub`), bold and italic page numbers (`\b`, `\i`), cross-references (`\t`), page ranges from a bookmark (`\r`), and the index's separators (`\e`, `\l`, `\g`), letter headings (`\h`) and entry type (`\f`), in Word's index styles. Other `INDEX` switches are ignored with a warning |
+| `INDEX` | Built by Reflow from the document's `XE` entries: subentries (`Main:Sub`), bold and italic page numbers (`\b`, `\i`), cross-references (`\t`), page ranges from a bookmark (`\r`), and the index's separators (`\e`, `\l`, `\g`, `\k`), letter headings (`\h`), entry type (`\f`), a bookmark's entries only (`\b`), a letter range (`\p`), run-in subentries (`\r`) and chapter-page numbers from a `SEQ` field (`\s`, `\d`), in Word's index styles |
 | Chapter numbers in page numbers ("1-3") | Left out, with a warning |
 | `DATE`, `AUTHOR`, `FILENAME` in headers and footers | Left as they were (Graph does not recalculate them) |
 

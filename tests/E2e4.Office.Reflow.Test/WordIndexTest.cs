@@ -156,6 +156,52 @@ public sealed class WordIndexTest
         Assert.Same(document, result.Document);
     }
 
+    //Two chapters, each a Heading 1 holding a SEQ Chapter field: chapter 1 on page 1 (Apple, Kiwi's cross-reference), chapter 2 on page
+    //2 (Banana, Zebra and Apple again, inside the bookmark Second). Then the index.
+    private static byte[] CreateChapters(string indexCode)
+    {
+        using MemoryStream stream = new();
+        using (WordprocessingDocumentWrapper d = WordprocessingDocumentWrapper.Create(stream, true, false))
+        {
+            d.Paragraphs[0].Range.Text = "Fruit chapter ";
+            d.Paragraphs[0].Style = "Heading 1";
+            d.Fields.Add(d.Paragraphs[0].Range, "SEQ Chapter").Result.Text = "?";
+            Entry(d, "Apples.", "XE \"Fruit:Apple\"");
+            Entry(d, "Kiwis.", "XE \"Kiwi\" \\t \"See Fruit\"");
+            PageBreak(d);
+            ParagraphWrapper second = d.Paragraphs.Add();
+            second.Range.Text = "Animal chapter ";
+            second.Style = "Heading 1";
+            d.Fields.Add(second.Range, "SEQ Chapter").Result.Text = "?";
+            ParagraphWrapper first = d.Paragraphs.Add();
+            first.Range.Text = "Bananas.";
+            d.Fields.Add(first.Range, "XE \"Fruit:Banana\"");
+            Entry(d, "Zebras.", "XE \"Zebra\"");
+            ParagraphWrapper last = d.Paragraphs.Add();
+            last.Range.Text = "Apples again.";
+            d.Fields.Add(last.Range, "XE \"Fruit:Apple\"");
+            d.Bookmarks.Add("Second", d.Range(first.Range.Start, last.Range.End - 1));
+            ParagraphWrapper index = d.Paragraphs.Add();
+            index.Range.Text = string.Empty;
+            d.Fields.Add(index.Range, indexCode).Result.Text = "?";
+        }
+        return stream.ToArray();
+    }
+
+    [Theory]
+    [InlineData("INDEX \\s Chapter \\d \".\"", "Fruit|Apple, 1.1, 2.2|Banana, 2.2|Kiwi, See Fruit|Zebra, 2.2")]
+    [InlineData("INDEX \\b Second", "Fruit|Apple, 2|Banana, 2|Zebra, 2")]
+    [InlineData("INDEX \\p \"a--k\"", "Fruit|Apple, 1, 2|Banana, 2|Kiwi, See Fruit")]
+    [InlineData("INDEX \\r", "Fruit: Apple, 1, 2; Banana, 2|Kiwi, See Fruit|Zebra, 2")]
+    [InlineData("INDEX \\k \"; \"", "Fruit|Apple, 1, 2|Banana, 2|Kiwi; See Fruit|Zebra, 2")]
+    public async Task Reflow_AppliesTheIndexSwitches(string indexCode, string expected)
+    {
+        WordReflowResult result = await new WordReflower(_renderer).ReflowAsync(CreateChapters(indexCode), "chapters.docx");
+
+        Assert.Equal(expected, string.Join("|", IndexOf(result.Document).Select(l => l.Text)));
+        Assert.Empty(result.Warnings);
+    }
+
     [Fact]
     public async Task Reflow_AddsTheIndexStylesTheDocumentLacks()
     {

@@ -26,9 +26,13 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   range (E2e4.OpenXml.Wrappers issue #88). When sections matter, a marker at the start of each section gives its first page: for
   `SECTIONPAGES` (a continuous section shares its first page with the one before) and for per-section numbering (`w:pgNumType` start
   and format, which `PAGE` and `PAGEREF` follow unless the field has its own `\*`). `PAGEREF \p` also marks the field itself.
-  `STYLEREF` in the body is worked out from the document (a `Fixed` target); a pass with only those makes no conversion.
+  `STYLEREF` in the body is worked out from the document (a `Fixed` target); a pass with only those makes no conversion. Its
+  numbering switches use `Word/ParagraphNumbers` (built on the wrapper's `ListFormat`). `Mark` reads every position before it
+  changes anything (the edits are queued and made after the field loop), because markers would shift later positions.
+  An `INDEX`'s `\b` and `\s` are worked out from the structure when marking (`IndexScope`: the XE fields in the bookmark, and each
+  XE field's SEQ number, counted with `\c`, `\r` and `\s` heading resets); the other switches are applied in `WordIndex.Build`.
   `FakePaginator` emulates running heads, footnotes (on the page of their reference), endnotes (last page) and section breaks; tests
-  set `w:pgNumType` in the XML directly. Wrapper limits found along the way are filed in its repository (issues #88 to #92).
+  set `w:pgNumType` in the XML directly. Wrapper limits found along the way are filed in its repository (issues #88 to #100).
   `Word/WordIndex` builds an `INDEX` from `XE` occurrences (pages found from a 1-point marker run inserted beside each `XE`, raw XML,
   as an `XE` shows nothing; `\r` uses bookmark start and end markers) and writes it with raw OpenXml, as the wrapper only writes
   single-paragraph results: first entry after the field's separator, one paragraph per further entry, the field's end in a paragraph

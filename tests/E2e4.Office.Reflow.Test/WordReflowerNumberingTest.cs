@@ -203,16 +203,75 @@ public sealed class WordReflowerNumberingTest
             ParagraphWrapper after = d.Paragraphs.Add();
             after.Range.Text = string.Empty;
             AddField(after.Range, "In: ", "STYLEREF Heading1 \\* Upper");
-            AddField(after.Range, "; numbered: ", "STYLEREF \"Heading 1\" \\n");
+            AddField(after.Range, "; not numbered: ", "STYLEREF \"Heading 1\" \\n");
             AddField(after.Range, "; missing: ", "STYLEREF \"Heading 7\"");
         });
 
         WordReflowResult result = await new WordReflower(_renderer).ReflowAsync(document, "styleref.docx");
 
-        Assert.Equal(["Chapter One", "CHAPTER TWO", "?", "?"], ResultsOf(result.Document));
+        Assert.Equal(["Chapter One", "CHAPTER TWO", string.Empty, "?"], ResultsOf(result.Document));
         Assert.Equal(0, result.Conversions);
         Assert.Equal(0, _renderer.Conversions);
-        Assert.Equal(["STYLEREF \"Heading 1\" \\n is left as it is.", "STYLEREF \"Heading 7\": no paragraph has that style; it is left as it is."], result.Warnings);
+        Assert.Equal(["STYLEREF \"Heading 7\": no paragraph has that style; it is left as it is."], result.Warnings);
+    }
+
+    //A list numbered "Chapter 1", then "(a)", then "(i)" (each level's own format), on Heading 1, 2 and 3 paragraphs.
+    private static byte[] Numbered(byte[] document, params (string Text, int Level)[] items)
+    {
+        using MemoryStream stream = new();
+        stream.Write(document);
+        using (WordprocessingDocument word = WordprocessingDocument.Open(stream, true))
+        {
+            MainDocumentPart main = word.MainDocumentPart!;
+            NumberingDefinitionsPart part = main.NumberingDefinitionsPart ?? main.AddNewPart<NumberingDefinitionsPart>();
+            (string Text, NumberFormatValues Format)[] levels = [("Chapter %1", NumberFormatValues.Decimal), ("(%2)", NumberFormatValues.LowerLetter), ("(%3)", NumberFormatValues.LowerRoman)];
+            AbstractNum list = new() { AbstractNumberId = 7 };
+            for (int level = 0; level < levels.Length; level++)
+            {
+                list.Append(new Level(new StartNumberingValue { Val = 1 }, new NumberingFormat { Val = levels[level].Format }, new LevelText { Val = levels[level].Text })
+                { LevelIndex = level });
+            }
+            part.Numbering = new Numbering(list, new NumberingInstance(new AbstractNumId { Val = 7 }) { NumberID = 3 });
+            foreach (Paragraph paragraph in main.Document!.Body!.Elements<Paragraph>())
+            {
+                string text = string.Concat(paragraph.Descendants<Text>().Select(t => t.Text));
+                foreach ((string itemText, int itemLevel) in items.Where(i => text.StartsWith(i.Text, StringComparison.Ordinal)))
+                {
+                    ParagraphProperties properties = paragraph.ParagraphProperties ?? paragraph.PrependChild(new ParagraphProperties());
+                    properties.Append(new NumberingProperties(new NumberingLevelReference { Val = itemLevel }, new NumberingId { Val = 3 }));
+                }
+            }
+        }
+        return stream.ToArray();
+    }
+
+    [Fact]
+    public async Task Reflow_WritesStyleRefNumbersInEachContext()
+    {
+        byte[] document = Build(d =>
+        {
+            foreach ((string text, string style) in new[] { ("Intro", "Heading 1"), ("Alpha", "Heading 2"), ("Beta", "Heading 2"), ("Gamma", "Heading 3") })
+            {
+                ParagraphWrapper heading = d.Paragraphs.Count == 1 && d.Paragraphs[0].Range.Text.Trim().Length == 0 ? d.Paragraphs[0] : d.Paragraphs.Add();
+                heading.Range.Text = text;
+                heading.Style = style;
+            }
+            ParagraphWrapper plain = d.Paragraphs.Add();
+            plain.Range.Text = "Plain:";
+            AddField(plain.Range, " full ", "STYLEREF \"Heading 3\" \\w");
+            AddField(plain.Range, "; no words ", "STYLEREF \"Heading 3\" \\w \\t");
+            AddField(plain.Range, "; no context ", "STYLEREF \"Heading 3\" \\n");
+            AddField(plain.Range, "; position ", "STYLEREF \"Heading 1\" \\n \\p");
+            ParagraphWrapper delta = d.Paragraphs.Add();
+            delta.Range.Text = "Delta:";
+            AddField(delta.Range, " relative ", "STYLEREF \"Heading 3\" \\r");
+        });
+        document = Numbered(document, ("Intro", 0), ("Alpha", 1), ("Beta", 1), ("Gamma", 2), ("Delta", 1));
+
+        WordReflowResult result = await new WordReflower(_renderer).ReflowAsync(document, "numbers.docx");
+
+        Assert.Equal(["Chapter 1(b)(i)", "1(b)(i)", "(i)", "Chapter 1 above", "(b)(i)"], ResultsOf(result.Document));
+        Assert.Empty(result.Warnings);
     }
 
     [Fact]
