@@ -39,6 +39,8 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   `apiClientId`. Those values go in `infra/main.parameters.json` (gitignored; template `main.parameters.example.json`), which every
   redeployment must pass, or the drive and API settings are blanked. Names that the code also uses (the `reflow-jobs` container and
   queue) must stay in step. Check with `az bicep build --file infra/main.bicep` and `az bicep lint --file infra/main.bicep`.
+- `docs/architecture.md` describes the components and each operation's end-to-end flow (Mermaid diagrams). Keep it in step when
+  the flow, limits, retention or identities change.
 - Still to come: an integration-test project that only runs when a test tenant is configured.
 
 ## Rules

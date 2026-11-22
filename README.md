@@ -7,9 +7,11 @@ Documents written with the Open XML SDK (for example by [E2e4.OpenXml.Wrappers](
 leave layout-dependent field results (`PAGE`, `NUMPAGES`, `PAGEREF`, table-of-contents page numbers) for Word to work out when the
 document is opened. Server-side automation of desktop Word is unsupported and does not scale, so this project uses Graph instead.
 
+[`docs/architecture.md`](docs/architecture.md) explains how the parts fit together and follows a document through each operation.
+
 ## Status
 
-An experiment. Nothing is published or deployed.
+An experiment. Nothing is published to NuGet; the service is deployed to one resource group for trying it out.
 
 | Part | State |
 |---|---|
