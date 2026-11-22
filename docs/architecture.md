@@ -230,7 +230,8 @@ What is different from a Word job:
   anywhere. The `202` comes back with the status already `succeeded` or `failed`; the client still fetches the result the same way.
 - **The caller's OneDrive is the scratch drive.** `ExcelRecalculator` uploads the workbook to `me/drive`, opens a persistent workbook
   session, runs a full calculation, closes the session (closing it saves the workbook, and it is closed even after a failure so that
-  Excel releases the file), downloads the saved workbook and deletes the job folder.
+  Excel releases the file), downloads the saved workbook and deletes the job folder. Excel keeps the workbook locked for about two
+  seconds after the session closes (Graph answers `423 Locked`), so the delete is tried again, for up to half a minute, until it goes.
 - **Bigger files.** Workbooks of up to 100 MB are accepted (the Functions request-body limit); the 2 MB limit applies only to PDF
   conversion.
 

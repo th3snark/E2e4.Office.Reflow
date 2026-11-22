@@ -63,16 +63,38 @@ internal sealed class GraphDrive
         return await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// The waits before trying a delete again while the item is locked. Excel keeps a workbook locked for a moment after its session
+    /// closes: Graph answers the delete with 423 Locked, and accepts it about two seconds later.
+    /// </summary>
+    internal static readonly TimeSpan[] LockedRetryDelays =
+        [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(15)];
+
     //The clean-up must run even when the job was cancelled, so it does not take the caller's token. A failure to delete is not the
-    //caller's failure: the timer-triggered clean-up in the host removes folders that are left behind.
-    public async Task DeleteQuietlyAsync(string path)
+    //caller's failure, so it is not thrown: it returns false. The host's clean-up timer removes folders left in its own drive, but nothing
+    //removes them from a user's OneDrive, so a locked item is tried again (see LockedRetryDelays) before giving up.
+    public async Task<bool> DeleteQuietlyAsync(string path)
     {
-        try
+        for (int attempt = 0; ; attempt++)
         {
-            using HttpResponseMessage response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Delete, ItemUri(path, string.Empty)), CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (HttpRequestException)
-        {
+            try
+            {
+                using HttpResponseMessage response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Delete, ItemUri(path, string.Empty)), CancellationToken.None).ConfigureAwait(false);
+                if (response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    return true;
+                }
+                bool locked = response.StatusCode is HttpStatusCode.Locked or HttpStatusCode.Conflict;
+                if (!locked || attempt >= LockedRetryDelays.Length)
+                {
+                    return false;
+                }
+            }
+            catch (HttpRequestException)
+            {
+                return false;
+            }
+            await _delay(LockedRetryDelays[attempt], CancellationToken.None).ConfigureAwait(false);
         }
     }
 

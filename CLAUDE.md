@@ -94,6 +94,9 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
 - Use plain REST through `HttpClient` for Graph unless a feature really needs the Graph SDK. Keep every Graph call testable through
   `FakeGraphHandler`.
 - Graph throttles: honour `Retry-After` on 429 and 503 (done in `GraphDrive.SendAsync`, which also retries 504 as the Excel API asks). Respect the 2 MB conversion limit.
+- Job folders must not be left behind: nothing cleans a user's OneDrive (the host's timer covers only its own drive). Excel keeps a
+  workbook locked for about two seconds after `closeSession`, so `GraphDrive.DeleteQuietlyAsync` retries 423 and 409 with waits of
+  1, 2, 4, 8 and 15 seconds. Check a change to the Graph clients by listing `E2e4.Office.Reflow` in the drive afterwards.
 - Nullable is on and warnings are errors, so the build must have 0 warnings. Use explicit types rather than `var`, predefined type keywords
   (IDE0049, checked in CI), `string.Format(CultureInfo.InvariantCulture, ...)` for messages, and file-scoped namespaces.
 - `.editorconfig` and `.gitattributes` are the shared E2e4 copies: CRLF in the working tree, LF in the repo. Editor tools may write LF,

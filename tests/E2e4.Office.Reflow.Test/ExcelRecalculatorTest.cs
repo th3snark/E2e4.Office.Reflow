@@ -100,4 +100,50 @@ public sealed class ExcelRecalculatorTest : IDisposable
         await Assert.ThrowsAsync<ReflowException>(() => CreateRecalculator().RecalculateAsync(Workbook, "a.xlsx"));
         Assert.Equal(HttpMethod.Delete, _graph.Requests[^1].Method);
     }
+
+    private static HttpResponseMessage Locked()
+    {
+        return new HttpResponseMessage(HttpStatusCode.Locked)
+        {
+            Content = new StringContent("{\"error\":{\"code\":\"notAllowed\",\"message\":\"The resource you are attempting to access is locked\"}}"),
+        };
+    }
+
+    //Excel keeps the workbook locked for a moment after the session closes; Graph refuses the delete with 423 until it lets go.
+    [Fact]
+    public async Task Recalculate_DeletesTheFolderOnceExcelLetsGoOfTheWorkbook()
+    {
+        EnqueueSession("session-1");
+        _graph.Enqueue(HttpMethod.Get, () => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Recalculated) });
+        _graph.Enqueue(HttpMethod.Delete, Locked);
+        _graph.Enqueue(HttpMethod.Delete, Locked);
+        _graph.Enqueue(HttpMethod.Delete, () => new HttpResponseMessage(HttpStatusCode.NoContent));
+        List<TimeSpan> waits = [];
+
+        byte[] result = await new ExcelRecalculator(_http, new FakeCredential(), null, (wait, _) =>
+        {
+            waits.Add(wait);
+            return Task.CompletedTask;
+        }).RecalculateAsync(Workbook, "a.xlsx");
+
+        Assert.Equal(Recalculated, result);
+        Assert.Equal(3, _graph.Requests.Count(r => r.Method == HttpMethod.Delete));
+        Assert.Equal([TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)], waits);
+    }
+
+    [Fact]
+    public async Task Recalculate_GivesUpQuietlyWhenTheFolderStaysLocked()
+    {
+        EnqueueSession("session-1");
+        _graph.Enqueue(HttpMethod.Get, () => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Recalculated) });
+        for (int i = 0; i < 10; i++)
+        {
+            _graph.Enqueue(HttpMethod.Delete, Locked);
+        }
+
+        byte[] result = await CreateRecalculator().RecalculateAsync(Workbook, "a.xlsx");
+
+        Assert.Equal(Recalculated, result);
+        Assert.Equal(6, _graph.Requests.Count(r => r.Method == HttpMethod.Delete));
+    }
 }
