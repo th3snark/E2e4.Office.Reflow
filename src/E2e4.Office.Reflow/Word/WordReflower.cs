@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 
+using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Wordprocessing;
 
 using OpenXml.Wrappers.Word;
@@ -8,37 +9,56 @@ using OpenXml.Wrappers.Word;
 namespace E2e4.Office.Reflow.Word;
 
 /// <summary>
-/// Fills in the results of a Word document's layout-dependent body fields (<c>PAGEREF</c>, including the page numbers of a table of
-/// contents, and <c>PAGE</c>, <c>NUMPAGES</c> and <c>SECTIONPAGES</c> in the body) from where Microsoft's renderer puts things.
+/// Fills in the results of a Word document's layout-dependent fields in the body, footnotes, endnotes and text boxes (<c>PAGEREF</c>,
+/// including the page numbers of a table of contents, <c>PAGE</c>, <c>NUMPAGES</c> and <c>SECTIONPAGES</c>) from where Microsoft's
+/// renderer puts things, and <c>STYLEREF</c> in the body from the document's structure.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The renderer behind Graph's PDF conversion recalculates fields in headers and footers but prints the stored result of every field in
 /// the body (<c>docs/spike-graph-pdf-fields.md</c>). So each pass converts a marked copy of the document: a 1-point marker at the start of
-/// each bookmark a <c>PAGEREF</c> points to, and a marker as the result of each body <c>PAGE</c> field. The page each marker lands on gives
-/// the results, which are written into the clean document. Passes repeat until a conversion confirms every result. Writing a longer number
-/// can move later text to another page, so two conversions are usual.
+/// each bookmark a <c>PAGEREF</c> points to, a marker as the result of each <c>PAGE</c> field (and <c>PAGEREF \p</c>), and, when sections
+/// matter, a marker at the start of each section. The page each marker lands on gives the results, which are written into the clean
+/// document. Passes repeat until a conversion confirms every result. Writing a longer number can move later text to another page, so two
+/// conversions are usual.
 /// </para>
 /// <para>
-/// Page numbers are physical positions (the first page is 1). When a section restarts or reformats its numbering, the results may differ
-/// from Word's, and <see cref="WordReflowResult.Warnings"/> says so.
+/// Page numbers follow each section's numbering, as Word's do: a section that restarts its numbering (<c>w:pgNumType w:start</c>) counts
+/// from there, and <c>PAGE</c> and <c>PAGEREF</c> take the section's number format unless the field has its own <c>\*</c> switch.
+/// <c>NUMPAGES</c> and <c>SECTIONPAGES</c> count pages.
 /// </para>
 /// </remarks>
 public sealed partial class WordReflower
 {
     private enum Kind
     {
+        //The page of a bookmark (PAGEREF), numbered in the bookmark's section.
         PageOfBookmark,
+
+        //The page of the field itself (PAGE), numbered in the field's section.
         PageOfField,
+
+        //"above", "below" or "on page n" (PAGEREF \p): Marker is the field's, OtherMarker the bookmark's.
+        RelativePageOfBookmark,
+
         PageCount,
         SectionPageCount,
+
+        //A result that does not depend on the layout (STYLEREF in the body), worked out when marking.
+        Fixed,
     }
 
-    //Section is the index of the section the field is in, for SECTIONPAGES.
-    private sealed record Target(int FieldIndex, Kind Kind, string? Marker, string Code, int Section = 0);
+    //Section is the section the number belongs to: the field's for PAGE and SECTIONPAGES, the bookmark's for PAGEREF.
+    private sealed record Target(int FieldIndex, Kind Kind, string Code, string? Marker = null, int Section = 0, string? OtherMarker = null,
+        bool BookmarkBefore = false, string? Value = null);
 
-    //A marker at the start of a section, and whether the section starts on the same page as the one before (a continuous break).
-    private sealed record SectionMark(string Marker, bool Continuous);
+    //A section's page numbering: the number it restarts at (null to carry on), its format as a \* switch, and whether it starts on the
+    //same page as the one before (a continuous break).
+    private sealed record SectionInfo(int? Start, string? Format, bool Continuous);
+
+    //What the marking pass found: the targets, each section's numbering, and the section markers (empty when one section, or when
+    //sections do not matter).
+    private sealed record Plan(List<Target> Targets, List<SectionInfo> Sections, List<string> SectionMarkers);
 
     private readonly IReflowService _converter;
     private readonly int _maximumPasses;
@@ -55,7 +75,7 @@ public sealed partial class WordReflower
     }
 
     /// <summary>
-    /// Fills in the results of the document's layout-dependent body fields.
+    /// Fills in the results of the document's layout-dependent fields.
     /// </summary>
     /// <param name="document">The <c>.docx</c> bytes.</param>
     /// <param name="fileName">The file name to convert under; it must end in <c>.docx</c>.</param>
@@ -72,14 +92,20 @@ public sealed partial class WordReflower
         {
             //Problems are reported once, from the first pass; later passes see the same document apart from the results.
             List<string>? report = pass == 1 ? warnings : null;
-            (byte[] marked, List<Target> targets, List<SectionMark> sections) = pass == 1 ? MarkInput(current, report) : Mark(current, report);
-            if (targets.Count == 0)
+            (byte[] marked, Plan plan) = pass == 1 ? MarkInput(current, report) : Mark(current, report);
+            if (plan.Targets.Count == 0)
             {
                 return new WordReflowResult(current, pass - 1, true, warnings);
             }
+            if (plan.Targets.All(t => t.Kind == Kind.Fixed))
+            {
+                //Nothing depends on the layout, so there is nothing to convert.
+                (byte[] fixedUp, _) = Apply(current, plan.Targets.ToDictionary(t => t.FieldIndex, t => t.Value!), report);
+                return new WordReflowResult(fixedUp, pass - 1, true, warnings);
+            }
 
             byte[] pdf = await _converter.ToPdfAsync(marked, fileName, cancellationToken).ConfigureAwait(false);
-            Dictionary<int, string> results = Measure(targets, sections, PdfPages.ReadTexts(pdf), report);
+            Dictionary<int, string> results = Measure(plan, PdfPages.ReadTexts(pdf), report);
             (byte[] updated, bool changed) = Apply(current, results, report);
             if (!changed)
             {
@@ -96,9 +122,21 @@ public sealed partial class WordReflower
     [GeneratedRegex(@"\\p\b", RegexOptions.IgnoreCase)]
     private static partial Regex RelativePositionSwitch();
 
+    [GeneratedRegex(@"^\s*STYLEREF\s+(?:""(?<style>[^""]*)""|(?<style>[^\s\\]+))", RegexOptions.IgnoreCase)]
+    private static partial Regex StyleRefPattern();
+
+    //STYLEREF switches that need paragraph numbering or the page (\l in a header): not worked out.
+    [GeneratedRegex(@"\\[nrwslpt]\b", RegexOptions.IgnoreCase)]
+    private static partial Regex StyleRefUnsupportedSwitch();
+
     private static string MarkerFor(int number)
     {
         return string.Format(CultureInfo.InvariantCulture, "QZ{0:D4}ZQ", number);
+    }
+
+    private static string SectionMarkerFor(int section)
+    {
+        return string.Format(CultureInfo.InvariantCulture, "QS{0:D4}SQ", section);
     }
 
     //Paragraph by paragraph: listing the fields of a note's whole range throws in E2e4.OpenXml.Wrappers 1.9.0 (NullReferenceException in
@@ -108,18 +146,16 @@ public sealed partial class WordReflower
         return note.Paragraphs.SelectMany(p => p.Range.Fields);
     }
 
-    private static string SectionMarkerFor(int section)
-    {
-        return string.Format(CultureInfo.InvariantCulture, "QS{0:D4}SQ", section);
-    }
-
     /// <summary>
-    /// The fields whose results are filled in, in an order that does not change between passes: the body's, then each footnote's, then
-    /// each endnote's. With each, the position in the body that decides its section: its own, or that of its note's reference mark.
+    /// The fields whose results are filled in, in an order that does not change between passes: the body's (with text boxes), then each
+    /// footnote's, then each endnote's. With each, the position in the body that decides its section: its own, or that of its note's
+    /// reference mark. Fields in the legacy (VML) copy of a text box that Word saves beside the modern one are left out: that copy is
+    /// never drawn.
     /// </summary>
     private static List<(FieldWrapper Field, int Anchor)> FieldsOf(WordprocessingDocumentWrapper wrapper)
     {
-        List<(FieldWrapper Field, int Anchor)> fields = [.. wrapper.Fields.Select(f => (f, f.Range.Start))];
+        List<(FieldWrapper Field, int Anchor)> fields =
+            [.. wrapper.Fields.Where(f => !f.Range.StartElement.Ancestors<AlternateContentFallback>().Any()).Select(f => (f, f.Range.Start))];
         foreach (FootnoteWrapper note in wrapper.Footnotes)
         {
             int anchor = note.Reference.Start;
@@ -135,7 +171,7 @@ public sealed partial class WordReflower
 
     //The first pass is the one that opens the caller's bytes, so it is where a file that is not a Word document shows up. That is the
     //caller's mistake, not a passing failure, so it becomes a ReflowException (which a host does not retry).
-    private static (byte[] Marked, List<Target> Targets, List<SectionMark> Sections) MarkInput(byte[] document, List<string>? warnings)
+    private static (byte[] Marked, Plan Plan) MarkInput(byte[] document, List<string>? warnings)
     {
         try
         {
@@ -156,30 +192,41 @@ public sealed partial class WordReflower
         return stream;
     }
 
-    private static (byte[] Marked, List<Target> Targets, List<SectionMark> Sections) Mark(byte[] document, List<string>? warnings)
+    private static (byte[] Marked, Plan Plan) Mark(byte[] document, List<string>? warnings)
     {
         using MemoryStream stream = OpenCopy(document);
         List<Target> targets = [];
-        List<SectionMark> sectionMarks = [];
+        List<string> sectionMarkers = [];
+        List<SectionInfo> sections;
         using (WordprocessingDocumentWrapper wrapper = WordprocessingDocumentWrapper.Open(stream, true))
         {
-            if (warnings != null)
-            {
-                WarnAboutNumbering(wrapper, warnings);
-            }
+            sections = SectionsOf(wrapper, warnings);
 
             //Table-of-contents entries point at hidden _Toc bookmarks.
             wrapper.Bookmarks.ShowHidden = true;
             List<(FieldWrapper Field, int Anchor)> fields = FieldsOf(wrapper);
             List<int> sectionStarts = [.. wrapper.Sections.Select(s => s.Range.Start)];
+            int SectionAt(int position) => Math.Max(sectionStarts.FindLastIndex(start => start <= position), 0);
+            List<(int Start, string Style, string Text)>? paragraphs = null;
             Dictionary<string, string> bookmarkMarkers = new(StringComparer.OrdinalIgnoreCase);
+            string BookmarkMarker(string name)
+            {
+                if (!bookmarkMarkers.TryGetValue(name, out string? marker))
+                {
+                    marker = MarkerFor(bookmarkMarkers.Count + 1);
+                    bookmarkMarkers[name] = marker;
+                }
+                return marker;
+            }
+
             for (int i = 0; i < fields.Count; i++)
             {
-                FieldWrapper field = fields[i].Field;
+                (FieldWrapper field, int anchor) = fields[i];
+                string code = field.Code.Text;
                 switch (field.Type)
                 {
                     case FieldType.PageRef:
-                        string? name = BookmarkOf(field, warnings);
+                        (string? name, bool relative) = BookmarkOf(field, warnings);
                         if (name == null)
                         {
                             break;
@@ -189,25 +236,39 @@ public sealed partial class WordReflower
                             warnings?.Add(string.Format(CultureInfo.InvariantCulture, "PAGEREF {0}: there is no bookmark of that name.", name));
                             break;
                         }
-                        if (!bookmarkMarkers.TryGetValue(name, out string? marker))
+                        int bookmarkStart = wrapper.Bookmarks[name].Range.Start;
+                        if (relative)
                         {
-                            marker = MarkerFor(bookmarkMarkers.Count + 1);
-                            bookmarkMarkers[name] = marker;
+                            string fieldMarker = MarkerFor(1000 + i);
+                            field.Result.Text = fieldMarker;
+                            field.Result.Font.Size = 1;
+                            targets.Add(new Target(i, Kind.RelativePageOfBookmark, code, fieldMarker, SectionAt(bookmarkStart), BookmarkMarker(name),
+                                BookmarkBefore: bookmarkStart < anchor));
                         }
-                        targets.Add(new Target(i, Kind.PageOfBookmark, marker, field.Code.Text));
+                        else
+                        {
+                            targets.Add(new Target(i, Kind.PageOfBookmark, code, BookmarkMarker(name), SectionAt(bookmarkStart)));
+                        }
                         break;
                     case FieldType.Page:
                         string pageMarker = MarkerFor(1000 + i);
                         field.Result.Text = pageMarker;
                         field.Result.Font.Size = 1;
-                        targets.Add(new Target(i, Kind.PageOfField, pageMarker, field.Code.Text));
+                        targets.Add(new Target(i, Kind.PageOfField, code, pageMarker, SectionAt(anchor)));
                         break;
                     case FieldType.NumPages:
-                        targets.Add(new Target(i, Kind.PageCount, null, field.Code.Text));
+                        targets.Add(new Target(i, Kind.PageCount, code));
                         break;
                     case FieldType.SectionPages:
-                        int section = sectionStarts.FindLastIndex(start => start <= fields[i].Anchor);
-                        targets.Add(new Target(i, Kind.SectionPageCount, null, field.Code.Text, Math.Max(section, 0)));
+                        targets.Add(new Target(i, Kind.SectionPageCount, code, Section: SectionAt(anchor)));
+                        break;
+                    case FieldType.StyleRef:
+                        paragraphs ??= [.. wrapper.Paragraphs.Select(p => (p.Range.Start, p.Style ?? string.Empty, p.Range.Text))];
+                        string? value = StyleRefValue(code, anchor, paragraphs, warnings);
+                        if (value != null)
+                        {
+                            targets.Add(new Target(i, Kind.Fixed, code, Value: value));
+                        }
                         break;
                 }
             }
@@ -215,28 +276,90 @@ public sealed partial class WordReflower
             //The markers go in after the fields are listed, and in their own 1-point run so that they barely change the layout.
             foreach ((string name, string marker) in bookmarkMarkers)
             {
-                int start = wrapper.Bookmarks[name].Range.Start;
-                wrapper.Range(start, start).InsertBefore(marker);
-                wrapper.Range(start, start + marker.Length).Font.Size = 1;
+                InsertMarker(wrapper, wrapper.Bookmarks[name].Range.Start, marker);
             }
 
-            //For SECTIONPAGES: where each section starts. One section needs no marker: it is every page.
-            if (wrapper.Sections.Count > 1 && targets.Any(t => t.Kind == Kind.SectionPageCount))
+            //Where each section starts: needed for SECTIONPAGES, and for page numbers when a later section restarts or reformats them. One
+            //section needs none: it starts on page 1.
+            bool numbered = sections.Skip(1).Any(s => s.Start != null || s.Format != sections[0].Format);
+            bool needed = targets.Any(t => t.Kind == Kind.SectionPageCount)
+                || (numbered && targets.Any(t => t.Kind is Kind.PageOfField or Kind.PageOfBookmark or Kind.RelativePageOfBookmark));
+            if (wrapper.Sections.Count > 1 && needed)
             {
                 for (int s = 0; s < wrapper.Sections.Count; s++)
                 {
-                    SectionWrapper section = wrapper.Sections[s];
                     string marker = SectionMarkerFor(s);
-                    int start = section.Range.Start;
-                    wrapper.Range(start, start).InsertBefore(marker);
-                    wrapper.Range(start, start + marker.Length).Font.Size = 1;
-                    sectionMarks.Add(new SectionMark(marker, s > 0 && section.PageSetup.SectionStart == SectionStart.Continuous));
+                    InsertMarker(wrapper, wrapper.Sections[s].Range.Start, marker);
+                    sectionMarkers.Add(marker);
                 }
             }
 
             UnlinkQuotingFields(wrapper);
         }
-        return (stream.ToArray(), targets, sectionMarks);
+        return (stream.ToArray(), new Plan(targets, sections, sectionMarkers));
+    }
+
+    private static void InsertMarker(WordprocessingDocumentWrapper wrapper, int start, string marker)
+    {
+        wrapper.Range(start, start).InsertBefore(marker);
+        wrapper.Range(start, start + marker.Length).Font.Size = 1;
+    }
+
+    //The page numbering of each section, from its w:pgNumType, in the order of the sections.
+    private static List<SectionInfo> SectionsOf(WordprocessingDocumentWrapper wrapper, List<string>? warnings)
+    {
+        List<SectionProperties> properties = [.. wrapper.WordprocessingDocument.MainDocumentPart?.Document?.Body?.Descendants<SectionProperties>() ?? []];
+        List<SectionInfo> sections = [];
+        for (int s = 0; s < wrapper.Sections.Count; s++)
+        {
+            PageNumberType? numbering = s < properties.Count ? properties[s].GetFirstChild<PageNumberType>() : null;
+            string? format = PageNumberFormat.FromSectionFormat(numbering?.Format?.InnerText, out bool supported);
+            if (!supported)
+            {
+                warnings?.Add(string.Format(CultureInfo.InvariantCulture,
+                    "Section {0} numbers its pages as {1}, which is not supported; those page numbers are written in digits.", s + 1, numbering!.Format!.InnerText));
+            }
+            if (numbering?.ChapterStyle != null)
+            {
+                warnings?.Add(string.Format(CultureInfo.InvariantCulture,
+                    "Section {0} puts chapter numbers in its page numbers; they are left out.", s + 1));
+            }
+            bool continuous = s > 0 && wrapper.Sections[s].PageSetup.SectionStart == SectionStart.Continuous;
+            sections.Add(new SectionInfo(numbering?.Start?.Value, format, continuous));
+        }
+        return sections;
+    }
+
+    //STYLEREF in the body, as Word works it out there: the text of the nearest paragraph in the style, looking back from the field and then
+    //forward. Null (with a warning) for what is not worked out: switches about numbering or position, or no paragraph in the style.
+    private static string? StyleRefValue(string code, int anchor, List<(int Start, string Style, string Text)> paragraphs, List<string>? warnings)
+    {
+        Match match = StyleRefPattern().Match(code);
+        if (!match.Success)
+        {
+            return null;
+        }
+        string style = match.Groups["style"].Value;
+        string rest = code[match.Length..];
+        if (StyleRefUnsupportedSwitch().Match(rest) is { Success: true } unsupported)
+        {
+            warnings?.Add(string.Format(CultureInfo.InvariantCulture, "STYLEREF \"{0}\" {1} is left as it is.", style, unsupported.Value));
+            return null;
+        }
+
+        static string Normal(string name) => name.Replace(" ", string.Empty, StringComparison.Ordinal);
+        bool InStyle((int Start, string Style, string Text) p) => string.Equals(Normal(p.Style), Normal(style), StringComparison.OrdinalIgnoreCase);
+        (int Start, string Style, string Text) found = paragraphs.LastOrDefault(p => p.Start <= anchor && InStyle(p));
+        if (found.Text == null)
+        {
+            found = paragraphs.FirstOrDefault(p => p.Start > anchor && InStyle(p));
+        }
+        if (found.Text == null)
+        {
+            warnings?.Add(string.Format(CultureInfo.InvariantCulture, "STYLEREF \"{0}\": no paragraph has that style; it is left as it is.", style));
+            return null;
+        }
+        return PageNumberFormat.ApplyCase(found.Text.TrimEnd('\r', '\a', '\n'), code);
     }
 
     //The renderer recalculates header and footer fields. A STYLEREF there (a running head) or a REF copies body text, and with it any
@@ -268,92 +391,32 @@ public sealed partial class WordReflower
         }
     }
 
-    private static string? BookmarkOf(FieldWrapper field, List<string>? warnings)
+    private static (string? Name, bool Relative) BookmarkOf(FieldWrapper field, List<string>? warnings)
     {
         string code = field.Code.Text;
         Match match = PageRefPattern().Match(code);
         if (!match.Success)
         {
             warnings?.Add(string.Format(CultureInfo.InvariantCulture, "PAGEREF without a bookmark name is left as it is: {0}", code.Trim()));
-            return null;
+            return (null, false);
         }
-        if (RelativePositionSwitch().IsMatch(code))
-        {
-            warnings?.Add(string.Format(CultureInfo.InvariantCulture, "PAGEREF {0} \\p (above/below) is left as it is.", match.Groups["name"].Value));
-            return null;
-        }
-        return match.Groups["name"].Value;
+        return (match.Groups["name"].Value, RelativePositionSwitch().IsMatch(code));
     }
 
-    private static void WarnAboutNumbering(WordprocessingDocumentWrapper wrapper, List<string> warnings)
-    {
-        IEnumerable<PageNumberType> numbering = wrapper.WordprocessingDocument.MainDocumentPart?.Document?.Descendants<PageNumberType>() ?? [];
-        if (numbering.Any(n => n.Start != null || (n.Format != null && n.Format.Value != NumberFormatValues.Decimal)))
-        {
-            warnings.Add("A section restarts or reformats its page numbers; results are physical page positions and may differ from Word's.");
-        }
-    }
-
-    private static Dictionary<int, string> Measure(List<Target> targets, List<SectionMark> sections, IReadOnlyList<string> pages, List<string>? warnings)
+    private static Dictionary<int, string> Measure(Plan plan, IReadOnlyList<string> pages, List<string>? warnings)
     {
         Dictionary<int, string> results = [];
         HashSet<string> reported = new(StringComparer.Ordinal);
-        string Format(Target target, int value)
+        string Format(Target target, int value, string? sectionFormat = null)
         {
-            string text = PageNumberFormat.Apply(value, target.Code, out string? unsupported);
+            //The section's format comes first, so that a \* number switch in the field wins, as it does in Word.
+            string code = sectionFormat == null ? target.Code : "\\* " + sectionFormat + " " + target.Code;
+            string text = PageNumberFormat.Apply(value, code, out string? unsupported);
             if (unsupported != null && warnings != null && reported.Add(unsupported))
             {
                 warnings.Add(string.Format(CultureInfo.InvariantCulture, "The \\* {0} number format is not supported; those numbers are written in digits.", unsupported));
             }
             return text;
-        }
-
-        foreach (Target target in targets)
-        {
-            if (target.Kind == Kind.PageCount)
-            {
-                results[target.FieldIndex] = Format(target, pages.Count);
-                continue;
-            }
-            if (target.Kind == Kind.SectionPageCount)
-            {
-                int? count = SectionPages(sections, target.Section, pages);
-                if (count == null)
-                {
-                    warnings?.Add(string.Format(CultureInfo.InvariantCulture,
-                        "Field {0}: the start of its section, or of the next, was not found in the PDF; SECTIONPAGES is left as it is.", target.FieldIndex));
-                    continue;
-                }
-                results[target.FieldIndex] = Format(target, count.Value);
-                continue;
-            }
-
-            int page = -1;
-            for (int p = 0; p < pages.Count && page < 0; p++)
-            {
-                if (pages[p].Contains(target.Marker!, StringComparison.Ordinal))
-                {
-                    page = p + 1;
-                }
-            }
-            if (page < 0)
-            {
-                warnings?.Add(string.Format(CultureInfo.InvariantCulture,
-                    "Field {0}: its marker was not found in the PDF (hidden text, or a bookmark outside the body?); it is left as it is.", target.FieldIndex));
-                continue;
-            }
-            results[target.FieldIndex] = Format(target, page);
-        }
-        return results;
-    }
-
-    //The pages of a section: from the page its marker is on to the page before the next section's, or to that page itself when the next
-    //section starts on the same page (a continuous break). Null when a marker is missing.
-    private static int? SectionPages(List<SectionMark> sections, int section, IReadOnlyList<string> pages)
-    {
-        if (sections.Count == 0)
-        {
-            return pages.Count;
         }
 
         int? PageOf(string marker)
@@ -368,21 +431,111 @@ public sealed partial class WordReflower
             return null;
         }
 
-        int? first = PageOf(sections[section].Marker);
+        //The first page of each section: page 1 for the first; from the markers for the others, or null when they were not placed (one
+        //section, or sections that do not matter) or were not found.
+        List<int?> firstPages = [.. plan.Sections.Select((_, s) => s == 0 ? 1 : plan.SectionMarkers.Count > s ? PageOf(plan.SectionMarkers[s]) : null)];
+
+        //The number Word shows on a physical page of a section: counted from the section's restart, or carried on from the section before.
+        int? Number(int page, int section)
+        {
+            if (plan.SectionMarkers.Count == 0)
+            {
+                return (plan.Sections.Count > 0 ? plan.Sections[0].Start ?? 1 : 1) + page - 1;
+            }
+            int number = plan.Sections[0].Start ?? 1;
+            for (int s = 1; s <= section; s++)
+            {
+                if (firstPages[s] == null || firstPages[s - 1] == null)
+                {
+                    return null;
+                }
+                number = plan.Sections[s].Start ?? number + firstPages[s]!.Value - firstPages[s - 1]!.Value;
+            }
+            return firstPages[section] == null ? null : number + page - firstPages[section]!.Value;
+        }
+
+        string? SectionFormat(int section)
+        {
+            return section < plan.Sections.Count ? plan.Sections[section].Format : null;
+        }
+
+        void NotFound(Target target, string what)
+        {
+            warnings?.Add(string.Format(CultureInfo.InvariantCulture,
+                "Field {0} ({1}): {2} was not found in the PDF (hidden text?); it is left as it is.", target.FieldIndex, target.Code.Trim(), what));
+        }
+
+        foreach (Target target in plan.Targets)
+        {
+            switch (target.Kind)
+            {
+                case Kind.Fixed:
+                    results[target.FieldIndex] = target.Value!;
+                    break;
+                case Kind.PageCount:
+                    results[target.FieldIndex] = Format(target, pages.Count);
+                    break;
+                case Kind.SectionPageCount:
+                    int? count = SectionPages(plan, firstPages, target.Section, pages.Count);
+                    if (count == null)
+                    {
+                        NotFound(target, "the start of its section, or of the next,");
+                        break;
+                    }
+                    results[target.FieldIndex] = Format(target, count.Value);
+                    break;
+                case Kind.PageOfField:
+                case Kind.PageOfBookmark:
+                    int? page = PageOf(target.Marker!);
+                    int? number = page == null ? null : Number(page.Value, target.Section);
+                    if (number == null)
+                    {
+                        NotFound(target, target.Kind == Kind.PageOfField ? "its marker" : "its bookmark's marker, or the start of its section,");
+                        break;
+                    }
+                    results[target.FieldIndex] = Format(target, number.Value, SectionFormat(target.Section));
+                    break;
+                case Kind.RelativePageOfBookmark:
+                    int? fieldPage = PageOf(target.Marker!);
+                    int? bookmarkPage = PageOf(target.OtherMarker!);
+                    int? bookmarkNumber = bookmarkPage == null ? null : Number(bookmarkPage.Value, target.Section);
+                    if (fieldPage == null || bookmarkNumber == null)
+                    {
+                        NotFound(target, "its marker, or its bookmark's,");
+                        break;
+                    }
+                    results[target.FieldIndex] = fieldPage == bookmarkPage
+                        ? (target.BookmarkBefore ? "above" : "below")
+                        : "on page " + Format(target, bookmarkNumber.Value, SectionFormat(target.Section));
+                    break;
+            }
+        }
+        return results;
+    }
+
+    //The pages of a section: from its first page to the page before the next section's, or to that page itself when the next section
+    //starts on the same page (a continuous break). Null when a first page is not known.
+    private static int? SectionPages(Plan plan, List<int?> firstPages, int section, int pageCount)
+    {
+        if (plan.SectionMarkers.Count == 0)
+        {
+            return pageCount;
+        }
+        int? first = firstPages[section];
         if (first == null)
         {
             return null;
         }
-        if (section == sections.Count - 1)
+        if (section == plan.Sections.Count - 1)
         {
-            return pages.Count - first.Value + 1;
+            return pageCount - first.Value + 1;
         }
-        int? next = PageOf(sections[section + 1].Marker);
+        int? next = firstPages[section + 1];
         if (next == null)
         {
             return null;
         }
-        int last = sections[section + 1].Continuous ? next.Value : next.Value - 1;
+        int last = plan.Sections[section + 1].Continuous ? next.Value : next.Value - 1;
         return Math.Max(last - first.Value + 1, 1);
     }
 

@@ -97,6 +97,58 @@ internal static partial class PageNumberFormat
         return text;
     }
 
+    /// <summary>
+    /// The <c>\*</c> switch that matches a section's page-number format (<c>w:pgNumType w:fmt</c>): null for plain digits, and
+    /// <paramref name="supported"/> false for a format with no equivalent here (the numbers are then written in digits).
+    /// </summary>
+    public static string? FromSectionFormat(string? format, out bool supported)
+    {
+        supported = true;
+        switch (format)
+        {
+            case null or "" or "decimal":
+                return null;
+            case "upperRoman":
+                return "ROMAN";
+            case "lowerRoman":
+                return "roman";
+            case "upperLetter":
+                return "ALPHABETIC";
+            case "lowerLetter":
+                return "alphabetic";
+            case "numberInDash":
+                return "ArabicDash";
+            case "ordinal":
+                return "Ordinal";
+            case "cardinalText":
+                return "CardText";
+            case "ordinalText":
+                return "OrdText";
+            case "hex":
+                return "Hex";
+            default:
+                supported = false;
+                return null;
+        }
+    }
+
+    /// <summary>Applies the text switches of a field's code (<c>\* Upper</c>, <c>Lower</c>, <c>FirstCap</c> and <c>Caps</c>) to text.</summary>
+    public static string ApplyCase(string text, string code)
+    {
+        foreach (Match match in FormatSwitch().Matches(code))
+        {
+            text = match.Groups["format"].Value.ToUpperInvariant() switch
+            {
+                "UPPER" => text.ToUpperInvariant(),
+                "LOWER" => text.ToLowerInvariant(),
+                "FIRSTCAP" => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..],
+                "CAPS" => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(text),
+                _ => text,
+            };
+        }
+        return text;
+    }
+
     private static string Roman(int value)
     {
         if (value <= 0)

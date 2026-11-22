@@ -47,18 +47,20 @@ dotnet run --project demo/E2e4.Office.Reflow.Demo -- report.docx --docx reflowed
 dotnet run --project demo/E2e4.Office.Reflow.Demo -- book.xlsx --recalc recalculated.xlsx --client-id <app-id> --tenant <tenant-id>
 ```
 
-`--recalc` recalculates every formula and saves the values. `--docx` fills in the layout-dependent body fields; `--pdf` converts (the reflowed document when both are given). Page numbers are
-physical page positions: a section that restarts or reformats its numbering gets a warning. They are written in the field's own `\*`
-format (`PAGE \* ROMAN` gives `IV`, and `ALPHABETIC`, `Ordinal`, `CardText`, `OrdText`, `ArabicDash` and `Hex` work too).
+`--recalc` recalculates every formula and saves the values. `--docx` fills in the layout-dependent body fields; `--pdf` converts (the reflowed document when both are given). Page numbers
+follow each section's numbering, as Word's do: a section that restarts its numbering counts from there, and one numbered i, ii, iii
+(or A, B, C, and so on) writes its page numbers that way. A field's own `\*` format wins (`PAGE \* ROMAN` gives `IV`, and `ALPHABETIC`,
+`Ordinal`, `CardText`, `OrdText`, `ArabicDash` and `Hex` work too).
 
 What a reflow fills in, and what it leaves as it was, was tested field by field against Graph:
 
 | Fields | After a reflow |
 |---|---|
-| `PAGE`, `NUMPAGES`, `SECTIONPAGES`, `PAGEREF`, TOC and table-of-figures page numbers in the body, and in footnotes and endnotes | Filled in by Reflow |
+| `PAGE`, `NUMPAGES`, `SECTIONPAGES`, `PAGEREF` (including `\p`: "above", "below" or "on page n"), TOC and table-of-figures page numbers, in the body, footnotes, endnotes and text boxes | Filled in by Reflow |
+| `STYLEREF` in the body | Filled in by Reflow (the nearest paragraph in the style before the field, else after it), except with the numbering switches `\n`, `\r`, `\w`, `\s` and `\t`, or `\l` and `\p` |
 | `PAGE`, `NUMPAGES`, `PAGEREF`, `STYLEREF`, `SECTION`, `SECTIONPAGES` in headers and footers | Right when rendered (Graph recalculates them; the `.docx` keeps the stored results) |
 | `REF`, `SEQ`, `DATE`, `AUTHOR`, `DOCPROPERTY`, `NUMWORDS`, `IF` in the body | Right only if whoever wrote the document worked them out (E2e4.OpenXml.Wrappers: `Fields.Update()`) |
-| `PAGEREF \p`, `STYLEREF` in the body, `INDEX`, and fields in text boxes | Left as they were |
+| `INDEX`, and chapter numbers in page numbers ("1-3") | Left as they were (with a warning for chapter numbers) |
 | `DATE`, `AUTHOR`, `FILENAME` in headers and footers | Left as they were (Graph does not recalculate them) |
 
 The client id is an Entra app registration (single tenant, public client with the `http://localhost` redirect URI) with the delegated

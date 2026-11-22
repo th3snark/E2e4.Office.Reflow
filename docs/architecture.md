@@ -55,10 +55,10 @@ flowchart LR
     Func --> Queue
     Queue --> Func
     Func -. "logs" .-> Insights
-| `PAGE`, `NUMPAGES`, `SECTIONPAGES`, `PAGEREF`, TOC and table-of-figures page numbers in the body, and in footnotes and endnotes | Filled in by Reflow |
+    Func -- "as the managed identity" --> Graph
     Func -- "On-Behalf-Of the caller" --> Graph
     MI -. "proves identity for" .-> ApiApp
-| `PAGEREF p`, `STYLEREF` in the body, `INDEX`, and fields in text boxes | Left as they were |
+    Graph --> SP
     Graph --> OD
     SP --> Render
     OD --> Excel
@@ -163,7 +163,10 @@ Step by step:
      `?format=pdf`, and deletes the folder whatever happens. Graph answers with a redirect to a pre-authenticated download URL; the
      HTTP client follows it and drops the `Authorization` header, as that URL requires.
    - `PdfPages` (PdfPig) reads the text of each page. The page each marker lands on is the answer for the fields that refer to it, and
-     the page count answers `NUMPAGES`. A marker at the start of each section gives the pages of each section for `SECTIONPAGES`. Fields in footnotes and endnotes are marked in the same way.
+     the page count answers `NUMPAGES`. When sections matter, a marker at the start of each section gives each section's pages, for
+     `SECTIONPAGES` and for numbering that restarts or is formatted (i, ii, iii) per section. A `PAGEREF \p` gets a marker of its own,
+     to tell "above" or "below" (same page) from "on page n". Fields in footnotes, endnotes and text boxes are marked in the same way.
+     `STYLEREF` in the body needs no layout: it is the nearest paragraph in the style, so it is worked out from the document.
    - The answers are written into the **clean** document, not the marked copy. Writing "10" where "1" stood can push text onto
      another page, so the loop runs again until a pass changes nothing (usually two conversions, at most `MaximumPasses`, 4).
    - Fields in headers and footers are left alone: the renderer already recalculates those (`docs/spike-graph-pdf-fields.md`).
