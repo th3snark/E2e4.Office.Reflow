@@ -20,7 +20,11 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   results), finds them with PdfPig (`Word/PdfPages`), and writes the pages into the clean document until a pass changes nothing.
   In the marked copy, header and footer `STYLEREF`/`REF` fields are unlinked: the renderer recalculates them, and a running head would
   otherwise copy a heading's marker onto other pages. `Word/PageNumberFormat` writes results in the field's `\*` format (ROMAN, roman,
-  ALPHABETIC, Ordinal, CardText and so on); an unsupported one gives digits and a warning. `FakePaginator` emulates running heads.
+  ALPHABETIC, Ordinal, CardText and so on); an unsupported one gives digits and a warning. Fields are listed body first, then each
+  footnote and endnote (`FieldsOf`, the same order in the marking and write-back passes); a note's fields are listed paragraph by
+  paragraph, because the wrapper (1.9.0) throws when listing a whole note's range (E2e4.OpenXml.Wrappers issue #88).
+  `SECTIONPAGES` uses a marker at the start of each section; a continuous section shares its first page with the one before. `FakePaginator` emulates running heads, footnotes (on the
+  page of their reference), endnotes (last page) and section breaks.
   `Graph/GraphJobCleaner` deletes job folders older than a given age. `OfficeReflower` is the front-end entry point: by extension it
   reflows a Word document (optionally plus a PDF) or recalculates a workbook, refusing anything else or a Word file over 2 MB.
 - `tests/E2e4.Office.Reflow.Test/` holds the xUnit tests for both the library and the host. Graph is faked with `FakeGraphHandler`

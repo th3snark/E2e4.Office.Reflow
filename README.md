@@ -55,10 +55,10 @@ What a reflow fills in, and what it leaves as it was, was tested field by field 
 
 | Fields | After a reflow |
 |---|---|
-| `PAGE`, `NUMPAGES`, `PAGEREF`, TOC and table-of-figures page numbers in the body; `SECTIONPAGES` in a one-section document | Filled in by Reflow |
+| `PAGE`, `NUMPAGES`, `SECTIONPAGES`, `PAGEREF`, TOC and table-of-figures page numbers in the body, and in footnotes and endnotes | Filled in by Reflow |
 | `PAGE`, `NUMPAGES`, `PAGEREF`, `STYLEREF`, `SECTION`, `SECTIONPAGES` in headers and footers | Right when rendered (Graph recalculates them; the `.docx` keeps the stored results) |
 | `REF`, `SEQ`, `DATE`, `AUTHOR`, `DOCPROPERTY`, `NUMWORDS`, `IF` in the body | Right only if whoever wrote the document worked them out (E2e4.OpenXml.Wrappers: `Fields.Update()`) |
-| `SECTIONPAGES` in the body of a document with several sections, `PAGEREF \p`, `STYLEREF` in the body, `INDEX`, and fields in footnotes, endnotes and text boxes | Left as they were |
+| `PAGEREF \p`, `STYLEREF` in the body, `INDEX`, and fields in text boxes | Left as they were |
 | `DATE`, `AUTHOR`, `FILENAME` in headers and footers | Left as they were (Graph does not recalculate them) |
 
 The client id is an Entra app registration (single tenant, public client with the `http://localhost` redirect URI) with the delegated

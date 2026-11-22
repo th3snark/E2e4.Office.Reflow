@@ -55,10 +55,10 @@ flowchart LR
     Func --> Queue
     Queue --> Func
     Func -. "logs" .-> Insights
-    Func -- "as the managed identity" --> Graph
+| `PAGE`, `NUMPAGES`, `SECTIONPAGES`, `PAGEREF`, TOC and table-of-figures page numbers in the body, and in footnotes and endnotes | Filled in by Reflow |
     Func -- "On-Behalf-Of the caller" --> Graph
     MI -. "proves identity for" .-> ApiApp
-    Graph --> SP
+| `PAGEREF p`, `STYLEREF` in the body, `INDEX`, and fields in text boxes | Left as they were |
     Graph --> OD
     SP --> Render
     OD --> Excel
@@ -163,7 +163,7 @@ Step by step:
      `?format=pdf`, and deletes the folder whatever happens. Graph answers with a redirect to a pre-authenticated download URL; the
      HTTP client follows it and drops the `Authorization` header, as that URL requires.
    - `PdfPages` (PdfPig) reads the text of each page. The page each marker lands on is the answer for the fields that refer to it, and
-     the page count answers `NUMPAGES` (and `SECTIONPAGES` in a one-section document).
+     the page count answers `NUMPAGES`. A marker at the start of each section gives the pages of each section for `SECTIONPAGES`. Fields in footnotes and endnotes are marked in the same way.
    - The answers are written into the **clean** document, not the marked copy. Writing "10" where "1" stood can push text onto
      another page, so the loop runs again until a pass changes nothing (usually two conversions, at most `MaximumPasses`, 4).
    - Fields in headers and footers are left alone: the renderer already recalculates those (`docs/spike-graph-pdf-fields.md`).

@@ -231,4 +231,93 @@ public sealed class WordReflowerTest
         Assert.Equal(["I", "iii", "C", "Three", "3"], FieldsOf(result.Document).Select(f => f.Result));
         Assert.Equal(["The \\* DollarText number format is not supported; those numbers are written in digits."], result.Warnings);
     }
+
+    private static List<string> NoteResultsOf(byte[] document)
+    {
+        using MemoryStream stream = new(document);
+        using WordprocessingDocumentWrapper d = WordprocessingDocumentWrapper.Open(stream, false);
+        return
+        [
+            .. d.Footnotes.SelectMany(n => n.Range.Paragraphs).SelectMany(p => p.Range.Fields).Select(f => f.Result.Text),
+            .. d.Endnotes.SelectMany(n => n.Range.Paragraphs).SelectMany(p => p.Range.Fields).Select(f => f.Result.Text),
+        ];
+    }
+
+    private static void AddField(RangeWrapper range, string text, string code)
+    {
+        range.InsertAfter(text);
+        range.Fields.Add(range, code).Result.Text = "?";
+    }
+
+    [Fact]
+    public async Task Reflow_FillsInFieldsInFootnotesAndEndnotes()
+    {
+        byte[] document;
+        using (MemoryStream stream = new())
+        {
+            using (WordprocessingDocumentWrapper d = WordprocessingDocumentWrapper.Create(stream, true, false))
+            {
+                d.Paragraphs[0].Range.Text = "Start";
+                d.Paragraphs.Add().Range.InsertBreak(BreakType.PageBreak);
+                ParagraphWrapper claim = d.Paragraphs.Add();
+                claim.Range.Text = "A claim.";
+                RangeWrapper footnote = claim.Range.Footnotes.Add(claim.Range, null, "See").Range;
+                AddField(footnote, " page ", "PAGE");
+                AddField(footnote, " of ", "NUMPAGES \\* roman");
+                d.Paragraphs.Add().Range.InsertBreak(BreakType.PageBreak);
+                ParagraphWrapper end = d.Paragraphs.Add();
+                end.Range.Text = "The end.";
+                RangeWrapper endnote = end.Range.Endnotes.Add(end.Range, null, "Endnote").Range;
+                AddField(endnote, " on page ", "PAGE");
+            }
+            document = stream.ToArray();
+        }
+
+        WordReflowResult result = await new WordReflower(_renderer).ReflowAsync(document, "notes.docx");
+
+        Assert.Equal(["2", "iii", "3"], NoteResultsOf(result.Document));
+        Assert.Empty(result.Warnings);
+        Assert.DoesNotContain("QZ", string.Concat(NoteResultsOf(result.Document)), StringComparison.Ordinal);
+    }
+
+    //Section 1 is pages 1 and 2; section 2 starts on a new page and is pages 3 to 5; section 3 is continuous, so it starts on page 5,
+    //and ends on page 6. Each section starts with "Section n has {SECTIONPAGES} pages"; section 2 also has one in a footnote.
+    [Fact]
+    public async Task Reflow_CountsThePagesOfEachSection()
+    {
+        byte[] document;
+        using (MemoryStream stream = new())
+        {
+            using (WordprocessingDocumentWrapper d = WordprocessingDocumentWrapper.Create(stream, true, false))
+            {
+                List<ParagraphWrapper> starts = [];
+                int[] breaks = [1, 2, 1];
+                for (int section = 1; section <= 3; section++)
+                {
+                    ParagraphWrapper start = section == 1 ? d.Paragraphs[0] : d.Paragraphs.Add();
+                    start.Range.Text = string.Empty;
+                    AddField(start.Range, "Section " + section + " has ", "SECTIONPAGES");
+                    if (section == 2)
+                    {
+                        AddField(start.Range.Footnotes.Add(start.Range, null, "Section 2,").Range, " again: ", "SECTIONPAGES");
+                    }
+                    starts.Add(start);
+                    for (int i = 0; i < breaks[section - 1]; i++)
+                    {
+                        d.Paragraphs.Add().Range.InsertBreak(BreakType.PageBreak);
+                        d.Paragraphs.Add().Range.Text = "More of section " + section + ".";
+                    }
+                }
+                d.Sections.Add(starts[1].Range, SectionStart.NewPage);
+                d.Sections.Add(starts[2].Range, SectionStart.Continuous);
+            }
+            document = stream.ToArray();
+        }
+
+        WordReflowResult result = await new WordReflower(_renderer).ReflowAsync(document, "sections.docx");
+
+        Assert.Equal(["2", "3", "2"], FieldsOf(result.Document).Select(f => f.Result));
+        Assert.Equal(["3"], NoteResultsOf(result.Document));
+        Assert.Empty(result.Warnings);
+    }
 }

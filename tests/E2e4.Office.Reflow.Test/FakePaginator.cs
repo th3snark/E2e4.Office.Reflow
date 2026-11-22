@@ -12,7 +12,8 @@ namespace E2e4.Office.Reflow.Test;
 /// Stands in for Graph's renderer: a new page at each page break, and body fields print their stored results (the text of
 /// <c>w:t</c>, never the code). <see cref="ExtraPages"/> adds blank pages at the end, to make the layout move between conversions.
 /// As Graph does, a header with a <c>STYLEREF</c> field (a running head) is recalculated on every page: it shows the text of the first
-/// Heading 1 on the page, or else the last one before it, or else the first one after it.
+/// Heading 1 on the page, or else the last one before it, or else the first one after it. A footnote is printed on the page of its
+/// reference, endnotes on the last page, and a section break starts a new page unless the next section is continuous.
 /// </summary>
 internal sealed class FakePaginator : IReflowService
 {
@@ -35,12 +36,17 @@ internal sealed class FakePaginator : IReflowService
             runningHead = word.MainDocumentPart!.HeaderParts.Any(part =>
                 part.Header!.Descendants<FieldCode>().Any(code => code.Text.Contains("STYLEREF", StringComparison.OrdinalIgnoreCase))
                 || part.Header!.Descendants<SimpleField>().Any(field => field.Instruction?.Value?.Contains("STYLEREF", StringComparison.OrdinalIgnoreCase) == true));
-            foreach (Paragraph paragraph in word.MainDocumentPart!.Document!.Body!.Elements<Paragraph>())
+            Body body = word.MainDocumentPart!.Document!.Body!;
+            List<SectionProperties> sectionBreaks = [.. body.Descendants<SectionProperties>()];
+            List<Paragraph> paragraphs = [.. body.Elements<Paragraph>()];
+            List<string> endnotes = [];
+            foreach (Paragraph paragraph in paragraphs)
             {
                 if (paragraph.ParagraphProperties?.ParagraphStyleId?.Val?.Value == "Heading1")
                 {
                     headings.Add((pages.Count - 1, string.Concat(paragraph.Descendants<Text>().Select(t => t.Text))));
                 }
+                List<string> footnotes = [];
                 foreach (Run run in paragraph.Descendants<Run>())
                 {
                     foreach (DocumentFormat.OpenXml.OpenXmlElement child in run.ChildElements)
@@ -53,9 +59,32 @@ internal sealed class FakePaginator : IReflowService
                         {
                             pages[^1].Add(text.Text);
                         }
+                        else if (child is FootnoteReference footnote)
+                        {
+                            footnotes.Add(NoteText(word.MainDocumentPart.FootnotesPart!.Footnotes!.Elements<Footnote>().First(n => n.Id?.Value == footnote.Id?.Value)));
+                        }
+                        else if (child is EndnoteReference endnote)
+                        {
+                            endnotes.Add(NoteText(word.MainDocumentPart.EndnotesPart!.Endnotes!.Elements<Endnote>().First(n => n.Id?.Value == endnote.Id?.Value)));
+                        }
+                    }
+                }
+                //A footnote is printed at the foot of the page its reference is on.
+                pages[^1].AddRange(footnotes);
+
+                //A paragraph with section properties ends a section. The next one starts a new page unless its own break is continuous.
+                SectionProperties? ending = paragraph.ParagraphProperties?.GetFirstChild<SectionProperties>();
+                if (ending != null)
+                {
+                    SectionProperties next = sectionBreaks[sectionBreaks.IndexOf(ending) + 1];
+                    if (next.GetFirstChild<SectionType>()?.Val?.Value != SectionMarkValues.Continuous)
+                    {
+                        pages.Add([]);
                     }
                 }
             }
+            //Endnotes are printed at the end of the document.
+            pages[^1].AddRange(endnotes);
         }
         for (int i = ExtraPages(Conversions); i > 0; i--)
         {
@@ -85,5 +114,10 @@ internal sealed class FakePaginator : IReflowService
             }
         }
         return Task.FromResult(builder.Build());
+    }
+
+    private static string NoteText(DocumentFormat.OpenXml.OpenXmlElement note)
+    {
+        return string.Concat(note.Descendants<Text>().Select(t => t.Text));
     }
 }

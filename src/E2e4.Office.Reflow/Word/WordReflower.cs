@@ -31,9 +31,14 @@ public sealed partial class WordReflower
         PageOfBookmark,
         PageOfField,
         PageCount,
+        SectionPageCount,
     }
 
-    private sealed record Target(int FieldIndex, Kind Kind, string? Marker, string Code);
+    //Section is the index of the section the field is in, for SECTIONPAGES.
+    private sealed record Target(int FieldIndex, Kind Kind, string? Marker, string Code, int Section = 0);
+
+    //A marker at the start of a section, and whether the section starts on the same page as the one before (a continuous break).
+    private sealed record SectionMark(string Marker, bool Continuous);
 
     private readonly IReflowService _converter;
     private readonly int _maximumPasses;
@@ -67,14 +72,14 @@ public sealed partial class WordReflower
         {
             //Problems are reported once, from the first pass; later passes see the same document apart from the results.
             List<string>? report = pass == 1 ? warnings : null;
-            (byte[] marked, List<Target> targets) = pass == 1 ? MarkInput(current, report) : Mark(current, report);
+            (byte[] marked, List<Target> targets, List<SectionMark> sections) = pass == 1 ? MarkInput(current, report) : Mark(current, report);
             if (targets.Count == 0)
             {
                 return new WordReflowResult(current, pass - 1, true, warnings);
             }
 
             byte[] pdf = await _converter.ToPdfAsync(marked, fileName, cancellationToken).ConfigureAwait(false);
-            Dictionary<int, string> results = Measure(targets, PdfPages.ReadTexts(pdf), report);
+            Dictionary<int, string> results = Measure(targets, sections, PdfPages.ReadTexts(pdf), report);
             (byte[] updated, bool changed) = Apply(current, results, report);
             if (!changed)
             {
@@ -96,9 +101,41 @@ public sealed partial class WordReflower
         return string.Format(CultureInfo.InvariantCulture, "QZ{0:D4}ZQ", number);
     }
 
+    //Paragraph by paragraph: listing the fields of a note's whole range throws in E2e4.OpenXml.Wrappers 1.9.0 (NullReferenceException in
+    //GetElements), while each paragraph's range works. https://github.com/th3snark/E2e4.OpenXml.Wrappers/issues/88
+    private static IEnumerable<FieldWrapper> NoteFields(RangeWrapper note)
+    {
+        return note.Paragraphs.SelectMany(p => p.Range.Fields);
+    }
+
+    private static string SectionMarkerFor(int section)
+    {
+        return string.Format(CultureInfo.InvariantCulture, "QS{0:D4}SQ", section);
+    }
+
+    /// <summary>
+    /// The fields whose results are filled in, in an order that does not change between passes: the body's, then each footnote's, then
+    /// each endnote's. With each, the position in the body that decides its section: its own, or that of its note's reference mark.
+    /// </summary>
+    private static List<(FieldWrapper Field, int Anchor)> FieldsOf(WordprocessingDocumentWrapper wrapper)
+    {
+        List<(FieldWrapper Field, int Anchor)> fields = [.. wrapper.Fields.Select(f => (f, f.Range.Start))];
+        foreach (FootnoteWrapper note in wrapper.Footnotes)
+        {
+            int anchor = note.Reference.Start;
+            fields.AddRange(NoteFields(note.Range).Select(f => (f, anchor)));
+        }
+        foreach (EndnoteWrapper note in wrapper.Endnotes)
+        {
+            int anchor = note.Reference.Start;
+            fields.AddRange(NoteFields(note.Range).Select(f => (f, anchor)));
+        }
+        return fields;
+    }
+
     //The first pass is the one that opens the caller's bytes, so it is where a file that is not a Word document shows up. That is the
     //caller's mistake, not a passing failure, so it becomes a ReflowException (which a host does not retry).
-    private static (byte[] Marked, List<Target> Targets) MarkInput(byte[] document, List<string>? warnings)
+    private static (byte[] Marked, List<Target> Targets, List<SectionMark> Sections) MarkInput(byte[] document, List<string>? warnings)
     {
         try
         {
@@ -119,10 +156,11 @@ public sealed partial class WordReflower
         return stream;
     }
 
-    private static (byte[] Marked, List<Target> Targets) Mark(byte[] document, List<string>? warnings)
+    private static (byte[] Marked, List<Target> Targets, List<SectionMark> Sections) Mark(byte[] document, List<string>? warnings)
     {
         using MemoryStream stream = OpenCopy(document);
         List<Target> targets = [];
+        List<SectionMark> sectionMarks = [];
         using (WordprocessingDocumentWrapper wrapper = WordprocessingDocumentWrapper.Open(stream, true))
         {
             if (warnings != null)
@@ -132,12 +170,12 @@ public sealed partial class WordReflower
 
             //Table-of-contents entries point at hidden _Toc bookmarks.
             wrapper.Bookmarks.ShowHidden = true;
-            List<FieldWrapper> fields = wrapper.Fields.ToList();
-            int sections = wrapper.Sections.Count;
+            List<(FieldWrapper Field, int Anchor)> fields = FieldsOf(wrapper);
+            List<int> sectionStarts = [.. wrapper.Sections.Select(s => s.Range.Start)];
             Dictionary<string, string> bookmarkMarkers = new(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < fields.Count; i++)
             {
-                FieldWrapper field = fields[i];
+                FieldWrapper field = fields[i].Field;
                 switch (field.Type)
                 {
                     case FieldType.PageRef:
@@ -168,14 +206,8 @@ public sealed partial class WordReflower
                         targets.Add(new Target(i, Kind.PageCount, null, field.Code.Text));
                         break;
                     case FieldType.SectionPages:
-                        if (sections == 1)
-                        {
-                            targets.Add(new Target(i, Kind.PageCount, null, field.Code.Text));
-                        }
-                        else
-                        {
-                            warnings?.Add("SECTIONPAGES in the body of a document with more than one section is left as it is.");
-                        }
+                        int section = sectionStarts.FindLastIndex(start => start <= fields[i].Anchor);
+                        targets.Add(new Target(i, Kind.SectionPageCount, null, field.Code.Text, Math.Max(section, 0)));
                         break;
                 }
             }
@@ -188,9 +220,23 @@ public sealed partial class WordReflower
                 wrapper.Range(start, start + marker.Length).Font.Size = 1;
             }
 
+            //For SECTIONPAGES: where each section starts. One section needs no marker: it is every page.
+            if (wrapper.Sections.Count > 1 && targets.Any(t => t.Kind == Kind.SectionPageCount))
+            {
+                for (int s = 0; s < wrapper.Sections.Count; s++)
+                {
+                    SectionWrapper section = wrapper.Sections[s];
+                    string marker = SectionMarkerFor(s);
+                    int start = section.Range.Start;
+                    wrapper.Range(start, start).InsertBefore(marker);
+                    wrapper.Range(start, start + marker.Length).Font.Size = 1;
+                    sectionMarks.Add(new SectionMark(marker, s > 0 && section.PageSetup.SectionStart == SectionStart.Continuous));
+                }
+            }
+
             UnlinkQuotingFields(wrapper);
         }
-        return (stream.ToArray(), targets);
+        return (stream.ToArray(), targets, sectionMarks);
     }
 
     //The renderer recalculates header and footer fields. A STYLEREF there (a running head) or a REF copies body text, and with it any
@@ -248,7 +294,7 @@ public sealed partial class WordReflower
         }
     }
 
-    private static Dictionary<int, string> Measure(List<Target> targets, IReadOnlyList<string> pages, List<string>? warnings)
+    private static Dictionary<int, string> Measure(List<Target> targets, List<SectionMark> sections, IReadOnlyList<string> pages, List<string>? warnings)
     {
         Dictionary<int, string> results = [];
         HashSet<string> reported = new(StringComparer.Ordinal);
@@ -267,6 +313,18 @@ public sealed partial class WordReflower
             if (target.Kind == Kind.PageCount)
             {
                 results[target.FieldIndex] = Format(target, pages.Count);
+                continue;
+            }
+            if (target.Kind == Kind.SectionPageCount)
+            {
+                int? count = SectionPages(sections, target.Section, pages);
+                if (count == null)
+                {
+                    warnings?.Add(string.Format(CultureInfo.InvariantCulture,
+                        "Field {0}: the start of its section, or of the next, was not found in the PDF; SECTIONPAGES is left as it is.", target.FieldIndex));
+                    continue;
+                }
+                results[target.FieldIndex] = Format(target, count.Value);
                 continue;
             }
 
@@ -289,13 +347,52 @@ public sealed partial class WordReflower
         return results;
     }
 
+    //The pages of a section: from the page its marker is on to the page before the next section's, or to that page itself when the next
+    //section starts on the same page (a continuous break). Null when a marker is missing.
+    private static int? SectionPages(List<SectionMark> sections, int section, IReadOnlyList<string> pages)
+    {
+        if (sections.Count == 0)
+        {
+            return pages.Count;
+        }
+
+        int? PageOf(string marker)
+        {
+            for (int p = 0; p < pages.Count; p++)
+            {
+                if (pages[p].Contains(marker, StringComparison.Ordinal))
+                {
+                    return p + 1;
+                }
+            }
+            return null;
+        }
+
+        int? first = PageOf(sections[section].Marker);
+        if (first == null)
+        {
+            return null;
+        }
+        if (section == sections.Count - 1)
+        {
+            return pages.Count - first.Value + 1;
+        }
+        int? next = PageOf(sections[section + 1].Marker);
+        if (next == null)
+        {
+            return null;
+        }
+        int last = sections[section + 1].Continuous ? next.Value : next.Value - 1;
+        return Math.Max(last - first.Value + 1, 1);
+    }
+
     private static (byte[] Document, bool Changed) Apply(byte[] document, Dictionary<int, string> results, List<string>? warnings)
     {
         using MemoryStream stream = OpenCopy(document);
         bool changed = false;
         using (WordprocessingDocumentWrapper wrapper = WordprocessingDocumentWrapper.Open(stream, true))
         {
-            List<FieldWrapper> fields = wrapper.Fields.ToList();
+            List<FieldWrapper> fields = [.. FieldsOf(wrapper).Select(f => f.Field)];
             foreach ((int index, string result) in results)
             {
                 FieldWrapper field = fields[index];
