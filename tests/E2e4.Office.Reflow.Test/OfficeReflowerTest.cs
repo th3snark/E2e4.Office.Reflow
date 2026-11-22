@@ -73,7 +73,7 @@ public sealed class OfficeReflowerTest
     [Fact]
     public async Task Reflow_AlsoConvertsTheReflowedDocumentToPdfWhenAsked()
     {
-        IReadOnlyList<ReflowOutput> outputs = await CreateReflower().ReflowAsync(CreateDocument(), @"C:\work\report.docx", alsoPdf: true);
+        IReadOnlyList<ReflowOutput> outputs = await CreateReflower().ReflowAsync(CreateDocument(), Path.Combine("work", "report.docx"), alsoPdf: true);
 
         Assert.Collection(outputs,
             document => Assert.Equal("report.docx", document.FileName),
