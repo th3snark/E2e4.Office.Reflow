@@ -245,6 +245,64 @@ public sealed class WordReflowerNumberingTest
         return stream.ToArray();
     }
 
+    //Page 1: a PAGE before any chapter, then chapter 1 (Heading 1, numbered "Chapter 1") and a PAGE; page 2: a PAGE and the bookmark
+    //Target; page 3: chapter 2, a PAGE, a PAGEREF to Target, an XE entry and the index. Page numbers carry the chapter number, after an en
+    //dash (w:chapStyle 1, w:chapSep enDash).
+    [Fact]
+    public async Task Reflow_PutsTheChapterNumberInPageNumbers()
+    {
+        byte[] document = Build(d =>
+        {
+            ParagraphWrapper preface = d.Paragraphs[0];
+            preface.Range.Text = string.Empty;
+            AddField(preface.Range, "Preface ", "PAGE");
+            ParagraphWrapper intro = d.Paragraphs.Add();
+            intro.Range.Text = "Intro";
+            intro.Style = "Heading 1";
+            ParagraphWrapper first = d.Paragraphs.Add();
+            first.Range.Text = string.Empty;
+            AddField(first.Range, "Page ", "PAGE");
+            PageBreak(d);
+            ParagraphWrapper second = d.Paragraphs.Add();
+            second.Range.Text = "Target";
+            d.Bookmarks.Add("Target", second.Range);
+            AddField(second.Range, " page ", "PAGE");
+            PageBreak(d);
+            ParagraphWrapper chapter = d.Paragraphs.Add();
+            chapter.Range.Text = "Second";
+            chapter.Style = "Heading 1";
+            ParagraphWrapper third = d.Paragraphs.Add();
+            third.Range.Text = "Apples";
+            d.Fields.Add(third.Range, "XE \"Apple\"");
+            AddField(third.Range, " page ", "PAGE");
+            AddField(third.Range, "; target on ", "PAGEREF Target");
+            ParagraphWrapper index = d.Paragraphs.Add();
+            index.Range.Text = string.Empty;
+            d.Fields.Add(index.Range, "INDEX").Result.Text = "?";
+        });
+        document = Numbered(document, ("Intro", 0), ("Second", 0));
+        using (MemoryStream stream = new())
+        {
+            stream.Write(document);
+            using (WordprocessingDocument word = WordprocessingDocument.Open(stream, true))
+            {
+                word.MainDocumentPart!.Document!.Body!.Descendants<SectionProperties>().Single()
+                    .Append(new PageNumberType { ChapterStyle = 1, ChapterSeparator = ChapterSeparatorValues.EnDash });
+            }
+            document = stream.ToArray();
+        }
+
+        WordReflowResult result = await new WordReflower(_renderer).ReflowAsync(document, "chapters.docx");
+
+        Assert.Equal(["1", "1–1", "1–2", "2–3", "1–2"], ResultsOf(result.Document).Where(r => r.Length > 0 && r != "?").Take(5));
+        Assert.Equal(["Page numbers in section 1 include the chapter number, but no numbered Heading 1 comes before some of them; those have none."],
+            result.Warnings);
+        using MemoryStream output = new(result.Document);
+        using WordprocessingDocument reflowed = WordprocessingDocument.Open(output, false);
+        Assert.Contains(reflowed.MainDocumentPart!.Document!.Body!.Elements<Paragraph>(),
+            p => string.Concat(p.Descendants<Text>().Select(t => t.Text)) == "Apple, 2–3");
+    }
+
     [Fact]
     public async Task Reflow_WritesStyleRefNumbersInEachContext()
     {

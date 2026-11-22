@@ -49,8 +49,9 @@ dotnet run --project demo/E2e4.Office.Reflow.Demo -- book.xlsx --recalc recalcul
 
 `--recalc` recalculates every formula and saves the values. `--docx` fills in the layout-dependent body fields; `--pdf` converts (the reflowed document when both are given). Page numbers
 follow each section's numbering, as Word's do: a section that restarts its numbering counts from there, and one numbered i, ii, iii
-(or A, B, C, and so on) writes its page numbers that way. A field's own `\*` format wins (`PAGE \* ROMAN` gives `IV`, and `ALPHABETIC`,
-`Ordinal`, `CardText`, `OrdText`, `ArabicDash` and `Hex` work too).
+(or A, B, C, and so on) writes its page numbers that way. A section that includes chapter numbers puts the number of the nearest
+numbered heading of its chapter level first ("2-3", with a hyphen, period, colon or dash). A field's own `\*` format wins
+(`PAGE \* ROMAN` gives `IV`, and `ALPHABETIC`, `Ordinal`, `CardText`, `OrdText`, `ArabicDash` and `Hex` work too).
 
 What a reflow fills in, and what it leaves as it was, was tested field by field against Graph:
 
@@ -58,10 +59,10 @@ What a reflow fills in, and what it leaves as it was, was tested field by field 
 |---|---|
 | `PAGE`, `NUMPAGES`, `SECTIONPAGES`, `PAGEREF` (including `\p`: "above", "below" or "on page n"), TOC and table-of-figures page numbers, in the body, footnotes, endnotes and text boxes | Filled in by Reflow |
 | `STYLEREF` in the body | Filled in by Reflow: the nearest paragraph in the style before the field, else after it. Its text, or its list number as displayed (`\n`), in full context (`\w`, such as "Chapter 1(a)") or relative to the field's paragraph (`\r`), without literal words (`\t`), and "above" or "below" (`\p`) |
-| `PAGE`, `NUMPAGES`, `PAGEREF`, `STYLEREF`, `SECTION`, `SECTIONPAGES` in headers and footers | Right when rendered (Graph recalculates them; the `.docx` keeps the stored results) |
+| `PAGE`, `NUMPAGES`, `PAGEREF`, `STYLEREF`, `SECTION`, `SECTIONPAGES` in headers and footers | Right when rendered (Graph recalculates them; the `.docx` keeps the stored results). One exception: Graph's renderer leaves out chapter numbers, so in a PDF a footer shows `3` where Word shows `2-3` |
 | `REF`, `SEQ`, `DATE`, `AUTHOR`, `DOCPROPERTY`, `NUMWORDS`, `IF` in the body | Right only if whoever wrote the document worked them out (E2e4.OpenXml.Wrappers: `Fields.Update()`) |
 | `INDEX` | Built by Reflow from the document's `XE` entries: subentries (`Main:Sub`), bold and italic page numbers (`\b`, `\i`), cross-references (`\t`), page ranges from a bookmark (`\r`), and the index's separators (`\e`, `\l`, `\g`, `\k`), letter headings (`\h`), entry type (`\f`), a bookmark's entries only (`\b`), a letter range (`\p`), run-in subentries (`\r`) and chapter-page numbers from a `SEQ` field (`\s`, `\d`), in Word's index styles |
-| Chapter numbers in page numbers ("1-3") | Left out, with a warning |
+| Chapter numbers in page numbers ("2-3") | Filled in by Reflow in `PAGE`, `PAGEREF` and index page numbers (with a warning for a page number before the first numbered chapter heading, which gets none) |
 | `DATE`, `AUTHOR`, `FILENAME` in headers and footers | Left as they were (Graph does not recalculate them) |
 
 The client id is an Entra app registration (single tenant, public client with the `http://localhost` redirect URI) with the delegated

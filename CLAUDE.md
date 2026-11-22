@@ -26,6 +26,9 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   range (E2e4.OpenXml.Wrappers issue #88). When sections matter, a marker at the start of each section gives its first page: for
   `SECTIONPAGES` (a continuous section shares its first page with the one before) and for per-section numbering (`w:pgNumType` start
   and format, which `PAGE` and `PAGEREF` follow unless the field has its own `\*`). `PAGEREF \p` also marks the field itself.
+  Chapter numbers (`w:chapStyle`, `w:chapSep`) are structural: each target's `Chapter` is the number (without words) of the nearest
+  numbered heading of that level before it, worked out when marking. Graph's renderer leaves chapter numbers out of header and footer
+  page numbers, so those differ in a PDF from Graph (not in the `.docx`, which Word renders).
   `STYLEREF` in the body is worked out from the document (a `Fixed` target); a pass with only those makes no conversion. Its
   numbering switches use `Word/ParagraphNumbers` (built on the wrapper's `ListFormat`). `Mark` reads every position before it
   changes anything (the edits are queued and made after the field loop), because markers would shift later positions.

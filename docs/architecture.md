@@ -164,7 +164,8 @@ Step by step:
      HTTP client follows it and drops the `Authorization` header, as that URL requires.
    - `PdfPages` (PdfPig) reads the text of each page. The page each marker lands on is the answer for the fields that refer to it, and
      the page count answers `NUMPAGES`. When sections matter, a marker at the start of each section gives each section's pages, for
-     `SECTIONPAGES` and for numbering that restarts or is formatted (i, ii, iii) per section. A `PAGEREF \p` gets a marker of its own,
+     `SECTIONPAGES` and for numbering that restarts or is formatted (i, ii, iii) per section. Chapter numbers in page numbers
+     ("2-3") come from the nearest numbered heading before the field, bookmark or entry, so they need no marker. A `PAGEREF \p` gets a marker of its own,
      to tell "above" or "below" (same page) from "on page n". Fields in footnotes, endnotes and text boxes are marked in the same way.
      `STYLEREF` in the body needs no layout: it is the nearest paragraph in the style, so it is worked out from the document. An
      `INDEX` is built: each `XE` field gets a marker beside it (or at both ends of its `\r` bookmark), and the pages found make the

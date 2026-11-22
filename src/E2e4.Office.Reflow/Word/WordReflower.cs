@@ -57,7 +57,7 @@ public sealed partial class WordReflower
 
     //Section is the section the number belongs to: the field's for PAGE and SECTIONPAGES, the bookmark's for PAGEREF.
     private sealed record Target(int FieldIndex, Kind Kind, string Code, string? Marker = null, int Section = 0, string? OtherMarker = null,
-        bool BookmarkBefore = false, string? Value = null, IndexScope? Scope = null);
+        bool BookmarkBefore = false, string? Value = null, IndexScope? Scope = null, string? Chapter = null);
 
     //What an INDEX takes from where things are in the document: the XE fields within its \b bookmark (null for all), and each XE field's
     //chapter number from its \s SEQ field (null without \s), joined to the page number by \d.
@@ -89,6 +89,21 @@ public sealed partial class WordReflower
             return Starts.FindLastIndex(start => start <= position);
         }
 
+        //The chapter number at a position: the list number (without words, such as "2" for "Chapter 2") of the nearest heading of the
+        //level before it; null when there is none, or it has no number.
+        public string? ChapterAt(int position, int level)
+        {
+            for (int i = At(position); i >= 0; i--)
+            {
+                if (HeadingLevel(i) == level)
+                {
+                    string number = Numbers.Number(i, 'n', -1, true);
+                    return number.Length == 0 ? null : number;
+                }
+            }
+            return null;
+        }
+
         //The heading level of a paragraph: n for the built-in "Heading n" styles, 0 for any other.
         public int HeadingLevel(int index)
         {
@@ -101,7 +116,8 @@ public sealed partial class WordReflower
 
     //A section's page numbering: the number it restarts at (null to carry on), its format as a \* switch, and whether it starts on the
     //same page as the one before (a continuous break).
-    private sealed record SectionInfo(int? Start, string? Format, bool Continuous);
+    //ChapterLevel is the heading level whose number goes before each page number (w:chapStyle), joined by ChapterSeparator (w:chapSep).
+    private sealed record SectionInfo(int? Start, string? Format, bool Continuous, int? ChapterLevel = null, string ChapterSeparator = "-");
 
     //What the marking pass found: the targets, each section's numbering, and the section markers (empty when one section, or when
     //sections do not matter).
@@ -272,6 +288,25 @@ public sealed partial class WordReflower
             //Every position is read before anything is marked, so that markers do not move what is measured: the loop below only records
             //the changes, which are made after it.
             List<Action> edits = [];
+            bool chapterless = false;
+            string? ChapterOf(int position, int section)
+            {
+                if (section >= sections.Count || sections[section].ChapterLevel is not int level)
+                {
+                    return null;
+                }
+                paragraphs ??= new BodyParagraphs(wrapper);
+                string? chapter = paragraphs.ChapterAt(position, level);
+                if (chapter == null && !chapterless)
+                {
+                    chapterless = true;
+                    warnings?.Add(string.Format(CultureInfo.InvariantCulture,
+                        "Page numbers in section {0} include the chapter number, but no numbered Heading {1} comes before some of them; those have none.",
+                        section + 1, level));
+                }
+                return chapter;
+            }
+
             void MarkResult(FieldWrapper field, string marker)
             {
                 edits.Add(() =>
@@ -313,17 +348,18 @@ public sealed partial class WordReflower
                             string fieldMarker = MarkerFor(1000 + i);
                             MarkResult(field, fieldMarker);
                             targets.Add(new Target(i, Kind.RelativePageOfBookmark, code, fieldMarker, SectionAt(bookmarkStart), BookmarkMarker(name),
-                                BookmarkBefore: bookmarkStart < anchor));
+                                BookmarkBefore: bookmarkStart < anchor, Chapter: ChapterOf(bookmarkStart, SectionAt(bookmarkStart))));
                         }
                         else
                         {
-                            targets.Add(new Target(i, Kind.PageOfBookmark, code, BookmarkMarker(name), SectionAt(bookmarkStart)));
+                            targets.Add(new Target(i, Kind.PageOfBookmark, code, BookmarkMarker(name), SectionAt(bookmarkStart),
+                                Chapter: ChapterOf(bookmarkStart, SectionAt(bookmarkStart))));
                         }
                         break;
                     case FieldType.Page:
                         string pageMarker = MarkerFor(1000 + i);
                         MarkResult(field, pageMarker);
-                        targets.Add(new Target(i, Kind.PageOfField, code, pageMarker, SectionAt(anchor)));
+                        targets.Add(new Target(i, Kind.PageOfField, code, pageMarker, SectionAt(anchor), Chapter: ChapterOf(anchor, SectionAt(anchor))));
                         break;
                     case FieldType.NumPages:
                         targets.Add(new Target(i, Kind.PageCount, code));
@@ -340,7 +376,9 @@ public sealed partial class WordReflower
                                 endMarker = EndMarkerFor(bookmarkEndMarkers.Count + 1);
                                 bookmarkEndMarkers[range] = endMarker;
                             }
-                            targets.Add(new Target(i, Kind.IndexEntry, code, BookmarkMarker(range), SectionAt(wrapper.Bookmarks[range].Range.Start), endMarker));
+                            int rangeStart = wrapper.Bookmarks[range].Range.Start;
+                            targets.Add(new Target(i, Kind.IndexEntry, code, BookmarkMarker(range), SectionAt(rangeStart), endMarker,
+                                Chapter: ChapterOf(rangeStart, SectionAt(rangeStart))));
                             break;
                         }
                         if (range != null)
@@ -350,7 +388,7 @@ public sealed partial class WordReflower
                         string entryMarker = MarkerFor(1000 + i);
                         OpenXmlElement entryStart = field.Range.StartElement;
                         edits.Add(() => entryStart.InsertBeforeSelf(MarkerRun(entryMarker)));
-                        targets.Add(new Target(i, Kind.IndexEntry, code, entryMarker, SectionAt(anchor)));
+                        targets.Add(new Target(i, Kind.IndexEntry, code, entryMarker, SectionAt(anchor), Chapter: ChapterOf(anchor, SectionAt(anchor))));
                         break;
                     case FieldType.Index:
                         paragraphs ??= new BodyParagraphs(wrapper);
@@ -422,13 +460,17 @@ public sealed partial class WordReflower
                 warnings?.Add(string.Format(CultureInfo.InvariantCulture,
                     "Section {0} numbers its pages as {1}, which is not supported; those page numbers are written in digits.", s + 1, numbering!.Format!.InnerText));
             }
-            if (numbering?.ChapterStyle != null)
-            {
-                warnings?.Add(string.Format(CultureInfo.InvariantCulture,
-                    "Section {0} puts chapter numbers in its page numbers; they are left out.", s + 1));
-            }
             bool continuous = s > 0 && wrapper.Sections[s].PageSetup.SectionStart == SectionStart.Continuous;
-            sections.Add(new SectionInfo(numbering?.Start?.Value, format, continuous));
+            int? chapterLevel = numbering?.ChapterStyle?.Value is byte level and >= 1 and <= 9 ? level : null;
+            string separator = numbering?.ChapterSeparator?.InnerText switch
+            {
+                "period" => ".",
+                "colon" => ":",
+                "emDash" => "\u2014",
+                "enDash" => "\u2013",
+                _ => "-",
+            };
+            sections.Add(new SectionInfo(numbering?.Start?.Value, format, continuous, chapterLevel, separator));
         }
         return sections;
     }
@@ -666,6 +708,13 @@ public sealed partial class WordReflower
             return firstPages[section] == null ? null : number + page - firstPages[section]!.Value;
         }
 
+        //A page number as Word prints it in the target's section: in the section's format, after the chapter number when it has one.
+        string PageNumber(Target target, int number)
+        {
+            string text = Format(target, number, SectionFormat(target.Section));
+            return target.Chapter == null ? text : target.Chapter + plan.Sections[target.Section].ChapterSeparator + text;
+        }
+
         string? SectionFormat(int section)
         {
             return section < plan.Sections.Count ? plan.Sections[section].Format : null;
@@ -705,7 +754,7 @@ public sealed partial class WordReflower
                         NotFound(target, target.Kind == Kind.PageOfField ? "its marker" : "its bookmark's marker, or the start of its section,");
                         break;
                     }
-                    results[target.FieldIndex] = Format(target, number.Value, SectionFormat(target.Section));
+                    results[target.FieldIndex] = PageNumber(target, number.Value);
                     break;
                 case Kind.RelativePageOfBookmark:
                     int? fieldPage = PageOf(target.Marker!);
@@ -718,7 +767,7 @@ public sealed partial class WordReflower
                     }
                     results[target.FieldIndex] = fieldPage == bookmarkPage
                         ? (target.BookmarkBefore ? "above" : "below")
-                        : "on page " + Format(target, bookmarkNumber.Value, SectionFormat(target.Section));
+                        : "on page " + PageNumber(target, bookmarkNumber.Value);
                     break;
                 case Kind.IndexEntry:
                     int? entryPage = PageOf(target.Marker!);
@@ -731,9 +780,9 @@ public sealed partial class WordReflower
                     string? endNumber = null;
                     if (target.OtherMarker != null && PageOf(target.OtherMarker) is int endPage && Number(endPage, target.Section) is int end)
                     {
-                        endNumber = Format(target, end, SectionFormat(target.Section));
+                        endNumber = PageNumber(target, end);
                     }
-                    occurrences.Add(new IndexOccurrence(target.FieldIndex, target.Code, entryPage!.Value, Format(target, entryNumber.Value, SectionFormat(target.Section)), endNumber));
+                    occurrences.Add(new IndexOccurrence(target.FieldIndex, target.Code, entryPage!.Value, PageNumber(target, entryNumber.Value), endNumber));
                     break;
             }
         }
