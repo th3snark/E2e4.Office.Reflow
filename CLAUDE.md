@@ -1,11 +1,13 @@
 # CLAUDE.md
 
-Guidance for Claude Code in this repository. See `README.md` for what the project does and its status.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository. See `README.md` for what the
+project does and its status.
 
 ## Overview
 
 `E2e4.Office.Reflow` works out the layout-dependent parts of Office documents (PDF output, TOC and `PAGEREF` page numbers, Excel
-recalculation) through Microsoft Graph. It is a private experiment: nothing is published to NuGet or deployed.
+recalculation) through Microsoft Graph. It is a private experiment: nothing is published to NuGet. The host is deployed to
+`rg-e2e4-office-reflow` (UK South) as `func-e2e4-office-reflow`.
 
 ## Layout
 
@@ -16,10 +18,10 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   `Word/WordReflower` fills in body fields. Graph recalculates header and footer fields but prints body fields' stored results
   (`docs/spike-graph-pdf-fields.md`), so each pass converts a copy with 1-point markers (at `PAGEREF` bookmarks, and as body `PAGE`
   results), finds them with PdfPig (`Word/PdfPages`), and writes the pages into the clean document until a pass changes nothing.
-- `tests/E2e4.Office.Reflow.Test/` holds the xUnit tests. Graph is faked with `FakeGraphHandler` and job storage with an in-memory
-  store, so tests never touch the network.
-  `FakePaginator` stands in for the renderer: a page per page break, and body fields print their stored results.
   `Graph/GraphJobCleaner` deletes job folders older than a given age.
+- `tests/E2e4.Office.Reflow.Test/` holds the xUnit tests for both the library and the host. Graph is faked with `FakeGraphHandler`
+  (`FakeGraph.cs`) and job storage with `MemoryJobStore`, so tests never touch the network. `FakePaginator` stands in for the
+  renderer: a page per page break, and body fields print their stored results.
 - `src/E2e4.Office.Reflow.Functions/` is the Azure Functions host (isolated worker, `net11.0`, project SDK `Azure.Functions.Sdk`, pinned
   in `global.json`). `JobFunctions` is the HTTP API (submit, status, result); `WorkerFunctions` has the queue worker and the clean-up
   timer. The logic is in `Jobs/`, kept testable: `JobRequest` (validation), `JobRunner` (one attempt, retry or fail),
@@ -34,8 +36,9 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
 - `infra/main.bicep` deploys the host (Flex Consumption, storage with shared keys off, Application Insights with a capped workspace,
   managed identity and its role assignments). `infra/Grant-GraphSite.ps1` grants the identity Graph `Sites.Selected` and one site, and
   prints the `graphDrive` parameter. `infra/Register-ReflowApi.ps1` creates the API app registration recalc needs and prints
-  `apiClientId`. Names that the code also uses (the `reflow-jobs` container and queue) must stay in step. Check
-  with `az bicep build --file infra/main.bicep` and `az bicep lint`.
+  `apiClientId`. Those values go in `infra/main.parameters.json` (gitignored; template `main.parameters.example.json`), which every
+  redeployment must pass, or the drive and API settings are blanked. Names that the code also uses (the `reflow-jobs` container and
+  queue) must stay in step. Check with `az bicep build --file infra/main.bicep` and `az bicep lint --file infra/main.bicep`.
 - Still to come: an integration-test project that only runs when a test tenant is configured.
 
 ## Rules
@@ -60,5 +63,14 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
 ```
 dotnet build E2e4.Office.Reflow.slnx
 dotnet test E2e4.Office.Reflow.slnx
+dotnet test E2e4.Office.Reflow.slnx --filter "FullyQualifiedName~WordReflowerTest"   # one class or test
 dotnet format whitespace E2e4.Office.Reflow.slnx --verify-no-changes
+dotnet format style E2e4.Office.Reflow.slnx --verify-no-changes --diagnostics IDE0049 --severity warn
 ```
+
+CI (`.github/workflows/ci.yml`) runs these (tests in Release), then the Bicep build and lint, and fails on any vulnerable package
+(`dotnet list ... package --vulnerable --include-transitive`).
+
+To run the host locally: copy `local.settings.example.json` to `local.settings.json`, start Azurite, set
+`Reflow__DeveloperClientId`/`Reflow__DeveloperTenantId`, and run `func start` in `src/E2e4.Office.Reflow.Functions`. The first Graph
+call opens a browser sign-in and blocks until it is done. The demo reaches it with `--service http://localhost:7071/api`.
