@@ -18,7 +18,8 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   `Word/WordReflower` fills in body fields. Graph recalculates header and footer fields but prints body fields' stored results
   (`docs/spike-graph-pdf-fields.md`), so each pass converts a copy with 1-point markers (at `PAGEREF` bookmarks, and as body `PAGE`
   results), finds them with PdfPig (`Word/PdfPages`), and writes the pages into the clean document until a pass changes nothing.
-  `Graph/GraphJobCleaner` deletes job folders older than a given age.
+  `Graph/GraphJobCleaner` deletes job folders older than a given age. `OfficeReflower` is the front-end entry point: by extension it
+  reflows a Word document (optionally plus a PDF) or recalculates a workbook, refusing anything else or a Word file over 2 MB.
 - `tests/E2e4.Office.Reflow.Test/` holds the xUnit tests for both the library and the host. Graph is faked with `FakeGraphHandler`
   (`FakeGraph.cs`) and job storage with `MemoryJobStore`, so tests never touch the network. `FakePaginator` stands in for the
   renderer: a page per page break, and body fields print their stored results.
@@ -33,6 +34,16 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   `Directory.Solution.targets` makes a solution restore run the SDK's post-restore hook (AZFW0108).
 - `demo/E2e4.Office.Reflow.Demo/` is the `reflow` console app. It signs in through the browser (`InteractiveBrowserCredential`) and
   calls the core library in-process, or with `--service` sends jobs to the host (`ServiceClient`).
+- `desktop/E2e4.Office.Reflow.Desktop/` is the `Reflow` WinUI 3 app (`net11.0-windows10.0.19041.0`, unpackaged, Windows App SDK
+  self-contained; Windows only). It has one window, with code-behind and no MVVM framework. Files dropped, chosen or passed on the
+  command line become `ResultItem` rows and are processed one at a time through `OfficeReflower`, in-process, as the user.
+  `Auth/SignIn` keeps the account (`AuthenticationRecord`) and a persistent token cache, so the browser opens only the first time.
+  `AppSettings` keeps the ids in `%LOCALAPPDATA%\E2e4.Office.Reflow\settings.json`. `ResultStore` holds the outputs until Clear or
+  the next start. The XAML compiler's CsWinRT analyzers reject collection expressions aimed at read-only interfaces (CsWinRT1032).
+  Check UI changes by running the exe and capturing its window with `PrintWindow`.
+- `assets/icon.svg` is the icon: the E2e4.OpenXml.Wrappers page on indigo, with a reflow-arrows badge. Reflow is not an E2e4.Chess
+  package, so it does not come from that family's `Branding/`. After changing the SVG, run `powershell -STA -File assets\Build-Icon.ps1`,
+  which writes `assets/icon.png` (README) and `desktop/.../Assets/Reflow.ico` (the exe and window icon); commit all three.
 - `infra/main.bicep` deploys the host (Flex Consumption, storage with shared keys off, Application Insights with a capped workspace,
   managed identity and its role assignments). `infra/Grant-GraphSite.ps1` grants the identity Graph `Sites.Selected` and one site, and
   prints the `graphDrive` parameter. `infra/Register-ReflowApi.ps1` creates the API app registration recalc needs and prints
@@ -58,7 +69,8 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   (IDE0049, checked in CI), `string.Format(CultureInfo.InvariantCulture, ...)` for messages, and file-scoped namespaces.
 - `.editorconfig` and `.gitattributes` are the shared E2e4 copies: CRLF in the working tree, LF in the repo. Editor tools may write LF,
   so `dotnet format whitespace` must pass before committing.
-- CI runs on `ubuntu-latest` only, to save private-repo minutes.
+- CI runs on `ubuntu-latest` only, to save private-repo minutes. The desktop app cannot build there, so CI uses
+  `E2e4.Office.Reflow.Ci.slnf` (every project but the desktop app). Add any new non-Windows project to that filter as well as the `.slnx`.
 
 ## Build and test
 
@@ -70,8 +82,9 @@ dotnet format whitespace E2e4.Office.Reflow.slnx --verify-no-changes
 dotnet format style E2e4.Office.Reflow.slnx --verify-no-changes --diagnostics IDE0049 --severity warn
 ```
 
-CI (`.github/workflows/ci.yml`) runs these (tests in Release), then the Bicep build and lint, and fails on any vulnerable package
-(`dotnet list ... package --vulnerable --include-transitive`).
+CI (`.github/workflows/ci.yml`) runs these against `E2e4.Office.Reflow.Ci.slnf` (tests in Release), then the Bicep build and lint, and
+fails on any vulnerable package (`dotnet list ... package --vulnerable --include-transitive`). Run the desktop app with
+`dotnet run --project desktop/E2e4.Office.Reflow.Desktop`, and add file paths after `--` to queue them at start-up.
 
 To run the host locally: copy `local.settings.example.json` to `local.settings.json`, start Azurite, set
 `Reflow__DeveloperClientId`/`Reflow__DeveloperTenantId`, and run `func start` in `src/E2e4.Office.Reflow.Functions`. The first Graph

@@ -19,6 +19,7 @@ calculate it, read back the result, and leave nothing behind.
 flowchart LR
     subgraph Client["Client machine"]
         Demo["reflow demo<br/>(console app)"]
+        Desktop["Reflow desktop app<br/>(WinUI 3)"]
     end
 
     subgraph Azure["Azure: resource group rg-e2e4-office-reflow"]
@@ -48,6 +49,8 @@ flowchart LR
 
     Demo -- "HTTPS + function key" --> Func
     Demo -. "browser sign-in" .-> ClientApp
+    Desktop -. "browser sign-in" .-> ClientApp
+    Desktop -- "in-process, as the user" --> Graph
     Func --> Blobs
     Func --> Queue
     Queue --> Func
@@ -64,7 +67,8 @@ flowchart LR
 | Part | Where it lives | Role |
 |---|---|---|
 | `reflow` demo (`demo/`) | Client machine | Reads the local file, signs the user in, and either calls the core library directly (in-process) or sends jobs to the service and polls for the result (`--service`). |
-| Core library (`src/E2e4.Office.Reflow/`) | Inside the demo or the function app | Talks to Graph over plain REST: upload to a job folder, convert, recalculate, download, delete. Contains the Word reflow algorithm. Knows nothing about hosting. |
+| `Reflow` desktop app (`desktop/`) | Client machine | A WinUI 3 window: drop Word or Excel files on it, take the finished copies out. Calls the core library in-process (through `OfficeReflower`) with the user's own sign-in; never uses the service. |
+| Core library (`src/E2e4.Office.Reflow/`) | Inside the demo, the desktop app or the function app | Talks to Graph over plain REST: upload to a job folder, convert, recalculate, download, delete. Contains the Word reflow algorithm. Knows nothing about hosting. |
 | Function app (`src/E2e4.Office.Reflow.Functions/`) | Azure | The service: an HTTP API for jobs, a queue worker for the long-running Word jobs, and a clean-up timer. |
 | Storage account | Azure | The function app's own account. Holds each job's input, status and result as blobs, the queue that hands Word jobs to the worker, the host's own state, and the deployment package. Shared keys are off; the app reaches it with its managed identity. |
 | Application Insights and Log Analytics | Azure | Logs and telemetry from the function app. The workspace has a daily cap (0.1 GB by default) so cost stays bounded. |
@@ -73,7 +77,7 @@ flowchart LR
 | API app registration | Entra | Represents the service as an API (`api://{id}/access_as_user`) so callers can send it a token for recalc. It has delegated `Files.ReadWrite` on Graph with admin consent, and a federated credential that trusts the managed identity. |
 | Microsoft Graph | Microsoft 365 | The single front door to drives, the PDF converter and the Excel service. |
 | SharePoint site | Microsoft 365 | A dedicated, otherwise empty site whose document library is the scratch drive for **Word jobs** run by the service. |
-| Caller's OneDrive | Microsoft 365 | The scratch drive for **recalc** jobs, and for every job when the demo runs in-process. |
+| Caller's OneDrive | Microsoft 365 | The scratch drive for **recalc** jobs, and for every job when the demo or the desktop app runs in-process. |
 
 SharePoint and OneDrive are Microsoft 365 services, not Azure resources: Bicep does not create them, and deleting the resource group
 does not remove the site or the Graph grant. They appear in the design only because Graph will convert or calculate a file only once it
@@ -224,20 +228,34 @@ What is different from a Word job:
 - **Bigger files.** Workbooks of up to 100 MB are accepted (the Functions request-body limit); the 2 MB limit applies only to PDF
   conversion.
 
-## Running in-process with the demo
+## Running in-process: the demo and the desktop app
 
-Without `--service`, the demo needs no Azure at all. It signs the user in through the browser with the client app registration and
-calls the core library directly (`GraphConverter`, `WordReflower`, `ExcelRecalculator`), with the user's own OneDrive as the scratch
-drive (`--drive` can point it elsewhere). The Graph steps are the same as in the two diagrams above; only the blob store, the queue and
-the token exchange are missing.
+Two clients need no Azure at all: the `reflow` demo without `--service`, and the `Reflow` desktop app
+(`desktop/E2e4.Office.Reflow.Desktop`). Each signs the user in through the browser with the client app registration and calls the
+core library directly, with the user's own OneDrive as the scratch drive. The Graph steps are the same as in the two diagrams above;
+only the blob store, the queue and the token exchange are missing.
 
 ```mermaid
 flowchart LR
-    F["report.docx<br/>on disk"] --> D["reflow demo<br/>(core library in-process)"]
+    F["report.docx / book.xlsx<br/>on disk"] --> D["reflow demo or Reflow desktop app<br/>(core library in-process)"]
     D -- "delegated token" --> G{{"Microsoft Graph"}}
     G --> OD[("Your OneDrive<br/>E2e4.Office.Reflow/{guid}/")]
-    D --> O["reflowed.docx / .pdf / .xlsx<br/>on disk"]
+    D --> O["reflowed .docx / .pdf / recalculated .xlsx<br/>on disk"]
 ```
+
+The desktop app goes through `OfficeReflower` (core library), which chooses by extension: a Word document is reflowed with
+`WordReflower` (and converted once more if a PDF is wanted), a workbook is recalculated with `ExcelRecalculator`. It is a WinUI 3
+window with two areas:
+
+1. **Upload.** A file dropped on the window (or chosen, or passed on the command line) gets a row in the results list at once, and
+   waits its turn: files are processed one at a time, so Graph is not asked to do several things at once.
+2. **Sign-in.** On the first file the app asks for the app registration's ids if it has none, then opens the browser. The account
+   (an `AuthenticationRecord` in `%LOCALAPPDATA%\E2e4.Office.Reflow\account.json`) and a persistent token cache, encrypted with DPAPI,
+   mean later files and later runs get tokens silently.
+3. **Reflow.** `OfficeReflower` refuses a Word document over 2 MB before calling Graph, then uploads, converts or recalculates, downloads
+   and deletes the OneDrive job folder, as above.
+4. **Download.** Each output is saved to `%LOCALAPPDATA%\E2e4.Office.Reflow\Results\{guid}\{name}`, and the row offers it: drag it out,
+   Save as, or Open. Clear, or the next start of the app, deletes those copies.
 
 The function app can also run on a developer's machine (`func start` with Azurite). With `Reflow__DeveloperClientId` set it signs in
 to Graph through the browser as the developer, so every operation, recalc included, uses the developer's OneDrive.
@@ -272,10 +290,11 @@ The service is capped at 2 instances (and each takes up to 4 messages at a time)
 | Place | What is there | How long |
 |---|---|---|
 | Client machine | The original file and the downloaded result | Up to the user |
+| `%LOCALAPPDATA%\E2e4.Office.Reflow\Results` (desktop app) | Each finished file, until it is taken out | Until **Clear**, or the next start of the app |
 | Blob container `reflow-jobs` | `{id}/input`, `{id}/status.json`, `{id}/result` | Deleted by the `CleanUp` timer (every 30 minutes) a day after the job last changed. A storage lifecycle rule deletes any blob after 2 days even if the timer stops. |
 | Queue `reflow-jobs` | Only the job id | Until the worker finishes with it |
 | SharePoint drive, `E2e4.Office.Reflow/{guid}/` | One copy per conversion (Word jobs) | Seconds: deleted in a `finally` after each conversion. `CleanUp` deletes any folder left behind (a stopped process, say) once it is an hour old. |
-| Caller's OneDrive, `E2e4.Office.Reflow/{guid}/` | The workbook during a recalc (and every file in in-process demo runs) | Deleted when the job ends. The timer only cleans the SharePoint drive, which is the only drive the host can see as itself, so a folder left in a user's OneDrive by a crash stays until the user deletes it. |
+| Caller's OneDrive, `E2e4.Office.Reflow/{guid}/` | The workbook during a recalc (and every file in in-process runs of the demo or the desktop app) | Deleted when the job ends. The timer only cleans the SharePoint drive, which is the only drive the host can see as itself, so a folder left in a user's OneDrive by a crash stays until the user deletes it. |
 | Application Insights | Job ids, operations, outcomes and errors (the host logs no document content) | The workspace's retention |
 
 Everything is in one tenant and, for the Azure parts, one region (UK South): the storage account, the function app and the logs.

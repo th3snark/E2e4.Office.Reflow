@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- E2e4.Office.Reflow: the E2e4.OpenXml.Wrappers page (same shape, folded corner and lines) on an indigo square, with a
+       badge of two circling arrows in the corner for "reflow". Rendered by Build-Icon.ps1; keep to its SVG subset. -->
+  <rect x="0" y="0" width="128" height="128" rx="24" fill="#2B4C9B"/>
+  <path d="M30 16h36l20 20v68a4 4 0 0 1-4 4H30a4 4 0 0 1-4-4V20a4 4 0 0 1 4-4z" fill="#FFFFFF"/>
+  <path d="M66 16v16a4 4 0 0 0 4 4h16z" fill="#AFC3F0"/>
+  <rect x="36" y="46" width="40" height="5" rx="2.5" fill="#2B4C9B"/>
+  <rect x="36" y="58" width="40" height="5" rx="2.5" fill="#7C9BE0"/>
+  <rect x="36" y="70" width="30" height="5" rx="2.5" fill="#7C9BE0"/>
+  <rect x="36" y="82" width="22" height="5" rx="2.5" fill="#7C9BE0"/>
+  <circle cx="94" cy="94" r="30" fill="#2B4C9B"/>
+  <circle cx="94" cy="94" r="25" fill="#F2A93B"/>
+  <path d="M81.8 89.6 A13 13 0 0 1 105.3 87.5" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+  <path d="M108.6 83.3 L107.8 92.8 L100.0 88.3 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M106.2 98.4 A13 13 0 0 1 82.7 100.5" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+  <path d="M79.4 104.7 L80.2 95.2 L88.0 99.7 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="1.5" stroke-linejoin="round"/>
+</svg>

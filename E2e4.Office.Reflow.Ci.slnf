@@ -1,0 +1,11 @@
+{
+  "solution": {
+    "path": "E2e4.Office.Reflow.slnx",
+    "projects": [
+      "demo/E2e4.Office.Reflow.Demo/E2e4.Office.Reflow.Demo.csproj",
+      "src/E2e4.Office.Reflow/E2e4.Office.Reflow.csproj",
+      "src/E2e4.Office.Reflow.Functions/E2e4.Office.Reflow.Functions.csproj",
+      "tests/E2e4.Office.Reflow.Test/E2e4.Office.Reflow.Test.csproj"
+    ]
+  }
+}

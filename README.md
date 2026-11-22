@@ -1,5 +1,7 @@
 # E2e4.Office.Reflow
 
+<img src="assets/icon.png" alt="E2e4.Office.Reflow icon" width="96" align="right" />
+
 Fills in the parts of Office documents that need a layout engine, using Microsoft's own renderer through Microsoft Graph, with no Office
 installed anywhere.
 
@@ -23,6 +25,7 @@ An experiment. Nothing is published to NuGet; the service is deployed to one res
 | Bicep (`infra/main.bicep`) and the Graph grant (`infra/Grant-GraphSite.ps1`) | Deployed to `rg-e2e4-office-reflow` (UK South); identity granted `Sites.Selected` and one site |
 | Running in Azure | `docx` and `pdf` jobs work (about 6 seconds each; job folders deleted; logs reach Application Insights) |
 | `recalc` in Azure, On-Behalf-Of the caller (`Auth/`, `infra/Register-ReflowApi.ps1`) | Done: run in Azure as a signed-in user (stale `0`s became 6, 11 and 60); no token or a bad one gets `401`. The system-assigned identity works as the federated credential |
+| Desktop app (`desktop/E2e4.Office.Reflow.Desktop`, WinUI 3) | Done: run against Graph (TOC 1, 3, 8, 10; stale `0`s became 11 and 110), the sign-in remembered across restarts. Drag and drop, Save as, Open and the PDF switch checked by hand only |
 
 ## Limits
 
@@ -49,6 +52,30 @@ physical page positions: a section that restarts or reformats its numbering gets
 
 The client id is an Entra app registration (single tenant, public client with the `http://localhost` redirect URI) with the delegated
 `Files.ReadWrite` permission. You sign in through the browser, and the document passes through your own OneDrive.
+
+## Desktop app
+
+`Reflow` is a small Windows app (WinUI 3) for doing the same without a command line:
+
+1. Drop Word documents (`.docx`, `.docm`, up to 2 MB) or Excel workbooks (`.xlsx`, `.xlsm`) on the upload area, or use
+   **Choose files…**. You can also drop files on `Reflow.exe` or a shortcut to it, or put a shortcut in your Send to folder.
+2. Each file gets a row under **Results** at once, and is worked on in turn: Word documents are reflowed (and, with **Also make a PDF**
+   ticked, converted to PDF as well), workbooks are recalculated.
+3. Drag a finished row out to a folder or the desktop, or use **Save as…** or **Open**. Right-click for **Show in folder**. A ⚠
+   button on a row shows its warnings.
+
+```
+dotnet run --project desktop/E2e4.Office.Reflow.Desktop
+```
+
+The first time you add a file, it asks for the same app registration as the demo (client id, and tenant), and then opens the browser to
+sign you in. After that the sign-in is remembered (an encrypted token cache) until **Sign out**. The ids live in
+`%LOCALAPPDATA%\E2e4.Office.Reflow\settings.json`, or come from `REFLOW_CLIENT_ID` and `REFLOW_TENANT_ID`. Finished files wait in
+`%LOCALAPPDATA%\E2e4.Office.Reflow\Results` until you **Clear** them or restart the app.
+
+It works in-process, like the demo: your documents pass through your own OneDrive, and the deployed service is not involved. It builds
+on Windows only, so CI (Linux) builds `E2e4.Office.Reflow.Ci.slnf`, which leaves it out. Run the app unelevated: Windows blocks drag and
+drop from Explorer into an elevated window.
 
 ## Service
 
@@ -137,3 +164,5 @@ dotnet build E2e4.Office.Reflow.slnx
 dotnet test E2e4.Office.Reflow.slnx
 dotnet format whitespace E2e4.Office.Reflow.slnx --verify-no-changes
 ```
+
+The `.slnx` includes the desktop app, so it builds only on Windows. Elsewhere, use `E2e4.Office.Reflow.Ci.slnf` (as CI does).

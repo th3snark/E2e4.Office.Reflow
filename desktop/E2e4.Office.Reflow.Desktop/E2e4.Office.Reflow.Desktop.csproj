@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- Overrides Directory.Build.props: WinUI needs a Windows target. Windows only, so CI (Linux) builds the .slnf without this project. -->
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>E2e4.Office.Reflow.Desktop</RootNamespace>
+    <AssemblyName>Reflow</AssemblyName>
+    <Product>E2e4 Office Reflow</Product>
+    <Description>Desktop app: drop a Word document or Excel workbook on the window and take the reflowed or recalculated copy back out.</Description>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Generated from assets\icon.svg by assets\Build-Icon.ps1. -->
+    <ApplicationIcon>Assets\Reflow.ico</ApplicationIcon>
+    <UseWinUI>true</UseWinUI>
+    <!-- Unpackaged, with the Windows App SDK runtime copied alongside, so dotnet run and copying the output folder both work. -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <!-- The XAML compiler generates public members without documentation comments. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The window's title bar and taskbar icon, loaded from the output folder at run time. -->
+    <Content Include="Assets\Reflow.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\E2e4.Office.Reflow\E2e4.Office.Reflow.csproj" />
+  </ItemGroup>
+
+</Project>

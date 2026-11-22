@@ -9,6 +9,7 @@
     <File Path="Directory.Build.props" />
     <File Path="Directory.Packages.props" />
     <File Path="Directory.Solution.targets" />
+    <File Path="E2e4.Office.Reflow.Ci.slnf" />
     <File Path="global.json" />
     <File Path="infra/Grant-GraphSite.ps1" />
     <File Path="infra/main.bicep" />
@@ -22,6 +23,9 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/E2e4.Office.Reflow.Test/E2e4.Office.Reflow.Test.csproj" />
+  </Folder>
+  <Folder Name="/desktop/">
+    <Project Path="desktop/E2e4.Office.Reflow.Desktop/E2e4.Office.Reflow.Desktop.csproj" />
   </Folder>
   <Folder Name="/demo/">
     <Project Path="demo/E2e4.Office.Reflow.Demo/E2e4.Office.Reflow.Demo.csproj" />
