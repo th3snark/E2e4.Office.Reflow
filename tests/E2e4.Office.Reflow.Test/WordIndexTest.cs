@@ -60,7 +60,8 @@ public sealed class WordIndexTest
         return [.. word.MainDocumentPart!.Document!.Body!.Elements<Paragraph>()
             .Where(p => p.ParagraphProperties?.ParagraphStyleId?.Val?.Value?.StartsWith("Index", StringComparison.Ordinal) == true)
             .Select(p => (p.ParagraphProperties!.ParagraphStyleId!.Val!.Value!,
-                string.Concat(p.Descendants().Select(e => e is Text t ? t.Text : e is TabChar ? "\t" : string.Empty))))];
+                string.Concat(p.Descendants().Select(e => e is Text t ? t.Text
+                    : e is TabChar tab && !tab.Parent!.Elements<FieldCode>().Any() ? "\t" : string.Empty))))];
     }
 
     [Fact]
@@ -75,7 +76,7 @@ public sealed class WordIndexTest
             ("Index2", "Apple, 1, 2"),
             ("Index2", "Banana, 1"),
             ("IndexHeading", "K"),
-            ("Index1", "Kiwi, See Fruit"),
+            ("Index1", "Kiwi. See Fruit"),
             ("IndexHeading", "S"),
             ("Index1", "Span, 2–3"),
             ("IndexHeading", "Z"),
@@ -133,7 +134,12 @@ public sealed class WordIndexTest
 
         WordReflowResult result = await new WordReflower(_renderer).ReflowAsync(document, "empty.docx");
 
-        Assert.Equal([("Index1", "No index entries found.")], IndexOf(result.Document));
+        //As Word writes it: the message in bold, in the field's own paragraph, not in an index style.
+        Assert.Empty(IndexOf(result.Document));
+        using MemoryStream output = new(result.Document);
+        using WordprocessingDocument word = WordprocessingDocument.Open(output, false);
+        Assert.Contains(word.MainDocumentPart!.Document!.Body!.Descendants<Run>(),
+            r => r.InnerText == "No index entries found." && r.RunProperties?.Bold != null);
     }
 
     [Fact]
@@ -189,10 +195,10 @@ public sealed class WordIndexTest
     }
 
     [Theory]
-    [InlineData("INDEX \\s Chapter \\d \".\"", "Fruit|Apple, 1.1, 2.2|Banana, 2.2|Kiwi, See Fruit|Zebra, 2.2")]
+    [InlineData("INDEX \\s Chapter \\d \".\"", "Fruit|Apple, 1.1, 2.2|Banana, 2.2|Kiwi. See Fruit|Zebra, 2.2")]
     [InlineData("INDEX \\b Second", "Fruit|Apple, 2|Banana, 2|Zebra, 2")]
-    [InlineData("INDEX \\p \"a--k\"", "Fruit|Apple, 1, 2|Banana, 2|Kiwi, See Fruit")]
-    [InlineData("INDEX \\r", "Fruit: Apple, 1, 2; Banana, 2|Kiwi, See Fruit|Zebra, 2")]
+    [InlineData("INDEX \\p \"a--k\"", "Fruit|Apple, 1, 2|Banana, 2|Kiwi. See Fruit")]
+    [InlineData("INDEX \\r", "Fruit: Apple, 1, 2; Banana, 2|Kiwi. See Fruit|Zebra, 2")]
     [InlineData("INDEX \\k \"; \"", "Fruit|Apple, 1, 2|Banana, 2|Kiwi; See Fruit|Zebra, 2")]
     public async Task Reflow_AppliesTheIndexSwitches(string indexCode, string expected)
     {
@@ -212,6 +218,6 @@ public sealed class WordIndexTest
         Dictionary<string, Style> styles = word.MainDocumentPart!.StyleDefinitionsPart!.Styles!.Elements<Style>().ToDictionary(s => s.StyleId!.Value!);
         Assert.Equal("index heading", styles["IndexHeading"].StyleName!.Val!.Value);
         Assert.Equal("index 2", styles["Index2"].StyleName!.Val!.Value);
-        Assert.Equal("440", styles["Index2"].StyleParagraphProperties!.Indentation!.Left!.Value);
+        Assert.Equal("480", styles["Index2"].StyleParagraphProperties!.Indentation!.Left!.Value);
     }
 }

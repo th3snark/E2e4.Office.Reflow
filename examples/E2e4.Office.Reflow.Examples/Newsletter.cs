@@ -101,6 +101,6 @@ internal static class Newsletter
         HeaderFooter(d.Sections[0].Footers[HeaderFooterIndex.Primary].Range, "Footer", ParagraphAlignment.Center,
             "Harbourline Village News, spring 2026  ", Field("PAGE \\* ArabicDash"));
 
-        d.Fields.Update();
+        Builder.UpdateFields(d);
     }
 }

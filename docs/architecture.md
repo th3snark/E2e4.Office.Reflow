@@ -169,7 +169,7 @@ Step by step:
      to tell "above" or "below" (same page) from "on page n". Fields in footnotes, endnotes and text boxes are marked in the same way.
      `STYLEREF` in the body needs no layout: it is the nearest paragraph in the style, so it is worked out from the document. An
      `INDEX` is built: each `XE` field gets a marker beside it (or at both ends of its `\r` bookmark), and the pages found make the
-     entries, written as paragraphs in Word's index styles in place of the field's old result.
+     entries: the wrapper (`IndexWrapper.Update`) builds the index from those pages, as Word writes one, in place of the field's old result.
    - The answers are written into the **clean** document, not the marked copy. Writing "10" where "1" stood can push text onto
      another page, so the loop runs again until a pass changes nothing (usually two conversions, at most `MaximumPasses`, 4).
    - Fields in headers and footers are left alone: the renderer already recalculates those (`docs/spike-graph-pdf-fields.md`).

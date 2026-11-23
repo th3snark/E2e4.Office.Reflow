@@ -57,11 +57,7 @@ public sealed partial class WordReflower
 
     //Section is the section the number belongs to: the field's for PAGE and SECTIONPAGES, the bookmark's for PAGEREF.
     private sealed record Target(int FieldIndex, Kind Kind, string Code, string? Marker = null, int Section = 0, string? OtherMarker = null,
-        bool BookmarkBefore = false, string? Value = null, IndexScope? Scope = null, string? Chapter = null);
-
-    //What an INDEX takes from where things are in the document: the XE fields within its \b bookmark (null for all), and each XE field's
-    //chapter number from its \s SEQ field (null without \s), joined to the page number by \d.
-    private sealed record IndexScope(HashSet<int>? Included, Dictionary<int, string>? Chapters, string Separator);
+        bool BookmarkBefore = false, string? Value = null, string? Chapter = null);
 
     //The body's paragraphs, for STYLEREF: where each starts, its style and text, and their list numbers.
     private sealed class BodyParagraphs
@@ -168,7 +164,7 @@ public sealed partial class WordReflower
             }
 
             byte[] pdf = await _converter.ToPdfAsync(marked, fileName, cancellationToken).ConfigureAwait(false);
-            (Dictionary<int, string> results, Dictionary<int, List<IndexLine>> indexes) = Measure(plan, PdfPages.ReadTexts(pdf), report);
+            (Dictionary<int, string> results, Dictionary<int, List<IndexOccurrence>> indexes) = Measure(plan, PdfPages.ReadTexts(pdf), report);
             (byte[] updated, bool changed) = Apply(current, results, indexes, report);
             if (!changed)
             {
@@ -391,8 +387,8 @@ public sealed partial class WordReflower
                         targets.Add(new Target(i, Kind.IndexEntry, code, entryMarker, SectionAt(anchor), Chapter: ChapterOf(anchor, SectionAt(anchor))));
                         break;
                     case FieldType.Index:
-                        paragraphs ??= new BodyParagraphs(wrapper);
-                        targets.Add(new Target(i, Kind.Index, code, Scope: IndexScopeOf(wrapper, code, fields, paragraphs, warnings)));
+                        //The library builds the index (its \b, \s and other switches) from the page of each XE field.
+                        targets.Add(new Target(i, Kind.Index, code));
                         break;
                     case FieldType.StyleRef:
                         paragraphs ??= new BodyParagraphs(wrapper);
@@ -522,98 +518,6 @@ public sealed partial class WordReflower
         return value;
     }
 
-    //What an INDEX field takes from the document's structure: its \b bookmark's XE fields, and its \s SEQ field's number at each XE field.
-    private static IndexScope IndexScopeOf(WordprocessingDocumentWrapper wrapper, string code, List<(FieldWrapper Field, int Anchor)> fields,
-        BodyParagraphs paragraphs, List<string>? warnings)
-    {
-        Dictionary<char, string?> switches = WordIndex.IndexSwitches(code);
-        HashSet<int>? included = null;
-        if (switches.TryGetValue('b', out string? bookmark))
-        {
-            if (bookmark != null && wrapper.Bookmarks.Exists(bookmark))
-            {
-                RangeWrapper range = wrapper.Bookmarks[bookmark].Range;
-                included = [.. Enumerable.Range(0, fields.Count)
-                    .Where(i => fields[i].Field.Type == FieldType.IndexEntry && fields[i].Anchor >= range.Start && fields[i].Anchor <= range.End)];
-            }
-            else
-            {
-                warnings?.Add(string.Format(CultureInfo.InvariantCulture, "INDEX \\b {0}: there is no bookmark of that name; every entry is used.", bookmark));
-            }
-        }
-
-        Dictionary<int, string>? chapters = null;
-        if (switches.TryGetValue('s', out string? identifier) && identifier != null)
-        {
-            chapters = Chapters(identifier, fields, paragraphs);
-        }
-        return new IndexScope(included, chapters, switches.GetValueOrDefault('d') ?? "-");
-    }
-
-    //The value of the SEQ identifier at each XE field, counting through the document as Word does: each SEQ field adds one, \c repeats
-    //the last number, \r n starts again at n, and \s n starts again at 0 after each heading of level n or higher.
-    private static Dictionary<int, string> Chapters(string identifier, List<(FieldWrapper Field, int Anchor)> fields, BodyParagraphs paragraphs)
-    {
-        List<(int Position, int Order, int Field, int Heading)> events = [];
-        int resetLevel = 0;
-        for (int i = 0; i < fields.Count; i++)
-        {
-            FieldType type = fields[i].Field.Type;
-            if (type == FieldType.Sequence && string.Equals(WordIndex.Sequence(fields[i].Field.Code.Text).Identifier, identifier, StringComparison.OrdinalIgnoreCase))
-            {
-                events.Add((fields[i].Anchor, i + 1, i, 0));
-                if (WordIndex.Sequence(fields[i].Field.Code.Text).Switches.GetValueOrDefault('s') is string level
-                    && int.TryParse(level, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n))
-                {
-                    resetLevel = Math.Max(resetLevel, n);
-                }
-            }
-            else if (type == FieldType.IndexEntry)
-            {
-                events.Add((fields[i].Anchor, i + 1, i, 0));
-            }
-        }
-        for (int p = 0; p < paragraphs.Starts.Count; p++)
-        {
-            if (paragraphs.HeadingLevel(p) is > 0 and int heading)
-            {
-                events.Add((paragraphs.Starts[p], 0, -1, heading));
-            }
-        }
-
-        Dictionary<int, string> chapters = [];
-        int counter = 0;
-        string format = string.Empty;
-        foreach ((int _, int _, int field, int heading) in events.OrderBy(e => e.Position).ThenBy(e => e.Order))
-        {
-            if (field < 0)
-            {
-                if (heading <= resetLevel)
-                {
-                    counter = 0;
-                }
-                continue;
-            }
-            string fieldCode = fields[field].Field.Code.Text;
-            if (fields[field].Field.Type == FieldType.IndexEntry)
-            {
-                chapters[field] = PageNumberFormat.Apply(counter, format, out _);
-                continue;
-            }
-            Dictionary<char, string?> seq = WordIndex.Sequence(fieldCode).Switches;
-            if (seq.GetValueOrDefault('r') is string restart && int.TryParse(restart, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
-            {
-                counter = value;
-            }
-            else if (!seq.ContainsKey('c'))
-            {
-                counter++;
-            }
-            format = fieldCode;
-        }
-        return chapters;
-    }
-
     //The renderer recalculates header and footer fields. A STYLEREF there (a running head) or a REF copies body text, and with it any
     //marker at the start of a heading or bookmark, onto other pages, where it would be found first. In the marked copy only, such fields
     //become plain text: their stored result, which the clean document keeps as a field.
@@ -655,10 +559,10 @@ public sealed partial class WordReflower
         return (match.Groups["name"].Value, RelativePositionSwitch().IsMatch(code));
     }
 
-    private static (Dictionary<int, string> Results, Dictionary<int, List<IndexLine>> Indexes) Measure(Plan plan, IReadOnlyList<string> pages, List<string>? warnings)
+    private static (Dictionary<int, string> Results, Dictionary<int, List<IndexOccurrence>> Indexes) Measure(Plan plan, IReadOnlyList<string> pages, List<string>? warnings)
     {
         Dictionary<int, string> results = [];
-        Dictionary<int, List<IndexLine>> indexes = [];
+        Dictionary<int, List<IndexOccurrence>> indexes = [];
         List<IndexOccurrence> occurrences = [];
         HashSet<string> reported = new(StringComparer.Ordinal);
         string Format(Target target, int value, string? sectionFormat = null)
@@ -789,18 +693,8 @@ public sealed partial class WordReflower
 
         foreach (Target target in plan.Targets.Where(t => t.Kind == Kind.Index))
         {
-            //This index's entries: those in its \b bookmark, each page number with its \s chapter number.
-            IndexScope scope = target.Scope!;
-            List<IndexOccurrence> entries = [.. occurrences
-                .Where(o => scope.Included == null || scope.Included.Contains(o.FieldIndex))
-                .Select(o => scope.Chapters != null && scope.Chapters.TryGetValue(o.FieldIndex, out string? chapter)
-                    ? o with { Number = chapter + scope.Separator + o.Number, EndNumber = o.EndNumber == null ? null : chapter + scope.Separator + o.EndNumber }
-                    : o)];
-            indexes[target.FieldIndex] = WordIndex.Build(target.Code, entries, out List<string> unsupported);
-            foreach (string name in unsupported)
-            {
-                warnings?.Add(string.Format(CultureInfo.InvariantCulture, "INDEX {0} is not supported and is ignored.", name));
-            }
+            //The library builds the index (\b, \s, sorting, separators, styles); it needs only the page number of each XE field.
+            indexes[target.FieldIndex] = occurrences;
         }
         return (results, indexes);
     }
@@ -831,7 +725,7 @@ public sealed partial class WordReflower
         return Math.Max(last - first.Value + 1, 1);
     }
 
-    private static (byte[] Document, bool Changed) Apply(byte[] document, Dictionary<int, string> results, Dictionary<int, List<IndexLine>> indexes, List<string>? warnings)
+    private static (byte[] Document, bool Changed) Apply(byte[] document, Dictionary<int, string> results, Dictionary<int, List<IndexOccurrence>> indexes, List<string>? warnings)
     {
         using MemoryStream stream = OpenCopy(document);
         bool changed = false;
@@ -855,19 +749,31 @@ public sealed partial class WordReflower
                     warnings?.Add(string.Format(CultureInfo.InvariantCulture, "Field {0} ({1}): {2}", index, field.Code.Text.Trim(), e.Message));
                 }
             }
-            foreach ((int index, List<IndexLine> lines) in indexes)
+            foreach ((int index, List<IndexOccurrence> occurrences) in indexes)
             {
-                FieldWrapper field = fields[index];
-                string? problem = "the INDEX field is a simple field (w:fldSimple), which this does not rewrite";
-                if (field.Range.StartElement is Run begin && field.Range.EndElement is Run end
-                    && wrapper.WordprocessingDocument.MainDocumentPart is { } main)
+                //The page number shown at each XE field, and at each end of the bookmark of an XE field with \r.
+                Dictionary<int, string> pages = [];
+                foreach (IndexOccurrence occurrence in occurrences)
                 {
-                    changed |= WordIndex.Write(begin, end, lines, main, out problem);
+                    string? bookmark = WordIndex.RangeBookmark(occurrence.Code);
+                    if (bookmark != null && occurrence.EndNumber != null && wrapper.Bookmarks.Exists(bookmark))
+                    {
+                        RangeWrapper span = wrapper.Bookmarks[bookmark].Range;
+                        pages[span.Start] = occurrence.Number;
+                        pages[span.End] = occurrence.EndNumber;
+                    }
+                    pages[fields[occurrence.FieldIndex].Range.Start] = occurrence.Number;
                 }
-                if (problem != null)
+                int start = fields[index].Range.Start;
+                IndexWrapper? target = wrapper.Indexes.FirstOrDefault(i => i.Range.Start == start);
+                if (target == null)
                 {
-                    warnings?.Add(string.Format(CultureInfo.InvariantCulture, "Field {0}: {1}; it is left as it is.", index, problem));
+                    warnings?.Add(string.Format(CultureInfo.InvariantCulture, "Field {0}: the INDEX field is not in the main text; it is left as it is.", index));
+                    continue;
                 }
+                string before = fields[index].Result.Text;
+                target.Update(range => pages.TryGetValue(range.Start, out string? page) ? page : null);
+                changed |= target.Range.Fields[0].Result.Text != before;
             }
         }
         return changed ? (stream.ToArray(), true) : (document, false);

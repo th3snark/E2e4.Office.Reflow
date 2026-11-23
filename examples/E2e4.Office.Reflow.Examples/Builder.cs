@@ -49,6 +49,22 @@ internal sealed class Builder(WordprocessingDocumentWrapper document)
         return paragraph;
     }
 
+    /// <summary>
+    /// Updates the fields the wrapper works out (dates, SEQ, REF and so on), but not STYLEREF and INDEX: those keep their placeholders for
+    /// a reflow to fill in. The wrapper works them out too (from 1.10.0), but here before <c>Ooxml</c> numbers the headings, and an index with
+    /// page numbers estimated rather than laid out.
+    /// </summary>
+    public static void UpdateFields(WordprocessingDocumentWrapper document)
+    {
+        foreach (FieldWrapper field in document.Fields.ToList())
+        {
+            if (field.Type is not (FieldType.StyleRef or FieldType.Index))
+            {
+                field.Update();
+            }
+        }
+    }
+
     /// <summary>Text and fields added at the end of a range (a paragraph, a footnote's paragraph, a text box's paragraph, a header).</summary>
     public static void Append(RangeWrapper range, params Part[] parts)
     {

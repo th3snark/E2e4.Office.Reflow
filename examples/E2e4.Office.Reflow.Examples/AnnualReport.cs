@@ -78,7 +78,7 @@ internal static class AnnualReport
             section.Headers[HeaderFooterIndex.FirstPage].Range.Text = string.Empty;
             section.Footers[HeaderFooterIndex.FirstPage].Range.Text = string.Empty;
 
-            d.Fields.Update();
+            Builder.UpdateFields(d);
         }
         return stream.ToArray();
     }

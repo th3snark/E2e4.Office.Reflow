@@ -108,6 +108,6 @@ internal static class ServicesAgreement
         HeaderFooter(d.Sections[0].Footers[HeaderFooterIndex.Primary].Range, "Footer", ParagraphAlignment.Center,
             "Page ", Field("PAGE"), " of ", Field("SECTIONPAGES"));
 
-        d.Fields.Update();
+        Builder.UpdateFields(d);
     }
 }

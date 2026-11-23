@@ -143,6 +143,6 @@ internal static class UserGuide
         HeaderFooter(d.Sections[0].Headers[HeaderFooterIndex.Primary].Range, "Header", ParagraphAlignment.Right,
             "SensorHub 300 User Guide  |  ", Field("STYLEREF \"Heading 1\""));
 
-        d.Fields.Update();
+        Builder.UpdateFields(d);
     }
 }

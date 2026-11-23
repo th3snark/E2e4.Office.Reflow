@@ -32,15 +32,14 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   `STYLEREF` in the body is worked out from the document (a `Fixed` target); a pass with only those makes no conversion. Its
   numbering switches use `Word/ParagraphNumbers` (built on the wrapper's `ListFormat`). `Mark` reads every position before it
   changes anything (the edits are queued and made after the field loop), because markers would shift later positions.
-  An `INDEX`'s `\b` and `\s` are worked out from the structure when marking (`IndexScope`: the XE fields in the bookmark, and each
-  XE field's SEQ number, counted with `\c`, `\r` and `\s` heading resets); the other switches are applied in `WordIndex.Build`.
+  An `INDEX` is built by the wrapper (`IndexWrapper.Update(pageNumber)`, from E2e4.OpenXml.Wrappers 1.10.0), which does its sorting,
+  letter groups, every switch (`\b` and `\s` included) and Word's markup; Reflow gives it the page number found at each `XE` field and
+  at each end of an `XE \r` bookmark, by position in the clean document.
   `FakePaginator` emulates running heads, footnotes (on the page of their reference), endnotes (last page) and section breaks; tests
   set `w:pgNumType` in the XML directly. Wrapper limits found along the way are filed in its repository (issues #88 to #100).
-  `Word/WordIndex` builds an `INDEX` from `XE` occurrences (pages found from a 1-point marker run inserted beside each `XE`, raw XML,
-  as an `XE` shows nothing; `\r` uses bookmark start and end markers) and writes it with raw OpenXml, as the wrapper only writes
-  single-paragraph results: first entry after the field's separator, one paragraph per further entry, the field's end in a paragraph
-  of its own. It adds Word's built-in "index n"/"index heading" styles when missing, writes tabs as `w:tab`, and rewrites only when
-  the text differs, so a second run is stable. `XE` fields are marked only when the document has an `INDEX`.
+  The page of each `XE` comes from a 1-point marker run inserted beside it (raw XML, as an `XE` shows nothing; `\r` uses bookmark
+  start and end markers); `Word/WordIndex` keeps only what that marking needs. `XE` fields are marked only when the document has an
+  `INDEX`, and an index whose text does not change does not count as a change, so a second run is stable.
   `Graph/GraphJobCleaner` deletes job folders older than a given age. `OfficeReflower` is the front-end entry point: by extension it
   reflows a Word document (optionally plus a PDF) or recalculates a workbook, refusing anything else or a Word file over 2 MB.
 - `tests/E2e4.Office.Reflow.Test/` holds the xUnit tests for both the library and the host. Graph is faked with `FakeGraphHandler`

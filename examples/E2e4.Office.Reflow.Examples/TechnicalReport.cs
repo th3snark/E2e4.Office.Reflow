@@ -120,7 +120,7 @@ internal static class TechnicalReport
             "Coastal Erosion Survey 2026  |  ", Field("STYLEREF \"Heading 1\""));
         HeaderFooter(d.Sections[0].Footers[HeaderFooterIndex.Primary].Range, "Footer", ParagraphAlignment.Center, Field("PAGE"));
 
-        d.Fields.Update();
+        Builder.UpdateFields(d);
     }
 
     //A chapter on a new page: a Heading 1, then a summary line holding a hidden SEQ Chapter field (not in the heading, which the table of
