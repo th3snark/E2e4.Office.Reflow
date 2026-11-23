@@ -208,13 +208,6 @@ public sealed partial class WordReflower
         return new Run(new RunProperties(new FontSize { Val = "2" }), new Text(marker));
     }
 
-    //Paragraph by paragraph: listing the fields of a note's whole range throws in E2e4.OpenXml.Wrappers 1.9.0 (NullReferenceException in
-    //GetElements), while each paragraph's range works. https://github.com/th3snark/E2e4.OpenXml.Wrappers/issues/88
-    private static IEnumerable<FieldWrapper> NoteFields(RangeWrapper note)
-    {
-        return note.Paragraphs.SelectMany(p => p.Range.Fields);
-    }
-
     /// <summary>
     /// The fields whose results are filled in, in an order that does not change between passes: the body's (with text boxes), then each
     /// footnote's, then each endnote's. With each, the position in the body that decides its section: its own, or that of its note's
@@ -228,12 +221,12 @@ public sealed partial class WordReflower
         foreach (FootnoteWrapper note in wrapper.Footnotes)
         {
             int anchor = note.Reference.Start;
-            fields.AddRange(NoteFields(note.Range).Select(f => (f, anchor)));
+            fields.AddRange(note.Range.Fields.Select(f => (f, anchor)));
         }
         foreach (EndnoteWrapper note in wrapper.Endnotes)
         {
             int anchor = note.Reference.Start;
-            fields.AddRange(NoteFields(note.Range).Select(f => (f, anchor)));
+            fields.AddRange(note.Range.Fields.Select(f => (f, anchor)));
         }
         return fields;
     }

@@ -22,8 +22,7 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   otherwise copy a heading's marker onto other pages. `Word/PageNumberFormat` writes results in the field's `\*` format (ROMAN, roman,
   ALPHABETIC, Ordinal, CardText and so on); an unsupported one gives digits and a warning. Fields are listed body (with text boxes,
   but not their legacy VML fallback copy) first, then each footnote and endnote (`FieldsOf`, the same order in the marking and
-  write-back passes); a note's fields are listed paragraph by paragraph, because the wrapper (1.9.0) throws when listing a whole note's
-  range (E2e4.OpenXml.Wrappers issue #88). When sections matter, a marker at the start of each section gives its first page: for
+  write-back passes). When sections matter, a marker at the start of each section gives its first page: for
   `SECTIONPAGES` (a continuous section shares its first page with the one before) and for per-section numbering (`w:pgNumType` start
   and format, which `PAGE` and `PAGEREF` follow unless the field has its own `\*`). `PAGEREF \p` also marks the field itself.
   Chapter numbers (`w:chapStyle`, `w:chapSep`) are structural: each target's `Chapter` is the number (without words) of the nearest
