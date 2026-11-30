@@ -73,16 +73,28 @@ internal sealed class GraphDrive
     //The clean-up must run even when the job was cancelled, so it does not take the caller's token. A failure to delete is not the
     //caller's failure, so it is not thrown: it returns false. The host's clean-up timer removes folders left in its own drive, but nothing
     //removes them from a user's OneDrive, so a locked item is tried again (see LockedRetryDelays) before giving up.
+    //A plain DELETE only moves an item to the recycle bin, where a document would stay for up to 93 days, so the folder is deleted with
+    //permanentDelete. Graph documents that call for Files.ReadWrite or Files.ReadWrite.All (or Sites.ReadWrite.All), so if it is
+    //refused (a narrower grant, or a drive that does not support it) the folder is deleted the ordinary way rather than left behind.
     public async Task<bool> DeleteQuietlyAsync(string path)
     {
+        bool permanently = true;
         for (int attempt = 0; ; attempt++)
         {
             try
             {
-                using HttpResponseMessage response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Delete, ItemUri(path, string.Empty)), CancellationToken.None).ConfigureAwait(false);
+                using HttpResponseMessage response = await SendAsync(() => permanently
+                    ? new HttpRequestMessage(HttpMethod.Post, ItemUri(path, ":/permanentDelete"))
+                    : new HttpRequestMessage(HttpMethod.Delete, ItemUri(path, string.Empty)), CancellationToken.None).ConfigureAwait(false);
                 if (response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.NotFound)
                 {
                     return true;
+                }
+                if (permanently && response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotImplemented)
+                {
+                    permanently = false;
+                    attempt--;
+                    continue;
                 }
                 bool locked = response.StatusCode is HttpStatusCode.Locked or HttpStatusCode.Conflict;
                 if (!locked || attempt >= LockedRetryDelays.Length)

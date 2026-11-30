@@ -37,7 +37,7 @@ An experiment. Nothing is published to NuGet; the service is deployed to one res
   token`. So the host runs recalc as the caller: callers send a bearer token for the API app registration, and the host exchanges
   it On-Behalf-Of them (see Service). The workbook passes through the caller's own OneDrive, which they must have.
 - The document is stored briefly in a OneDrive or SharePoint drive while it is converted. Each job uses its own folder, which is deleted
-  afterwards.
+  permanently afterwards, skipping the recycle bin (see `docs/architecture.md`, "Where a document is, and for how long").
 
 ## Demo
 

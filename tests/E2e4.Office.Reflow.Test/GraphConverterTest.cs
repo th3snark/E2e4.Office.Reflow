@@ -60,8 +60,8 @@ public sealed class GraphConverterTest : IDisposable
             },
             delete =>
             {
-                Assert.Equal(HttpMethod.Delete, delete.Method);
-                Assert.Matches(@"/root:/E2e4\.Office\.Reflow/[0-9a-f]{32}$", delete.Uri.AbsoluteUri);
+                Assert.Equal(HttpMethod.Post, delete.Method);
+                Assert.Matches(@"/root:/E2e4\.Office\.Reflow/[0-9a-f]{32}:/permanentDelete$", delete.Uri.AbsoluteUri);
             });
         Assert.All(_graph.Requests, r => Assert.Equal("Bearer " + FakeCredential.Token, r.Authorization));
     }
@@ -94,7 +94,38 @@ public sealed class GraphConverterTest : IDisposable
 
         Assert.Equal(HttpStatusCode.NotAcceptable, exception.StatusCode);
         Assert.Contains("notSupported", exception.Message, StringComparison.Ordinal);
+        Assert.EndsWith(":/permanentDelete", _graph.Requests[^1].Uri.AbsoluteUri, StringComparison.Ordinal);
+    }
+
+    //permanentDelete needs Files.ReadWrite.All or Sites.ReadWrite.All for an app; under a narrower grant the folder still goes, to the
+    //recycle bin.
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.MethodNotAllowed)]
+    [InlineData(HttpStatusCode.NotImplemented)]
+    public async Task ToPdf_DeletesTheFolderTheOrdinaryWayWhenPermanentDeleteIsRefused(HttpStatusCode refusal)
+    {
+        _graph.Enqueue(HttpMethod.Get, PdfResponse);
+        _graph.EnqueueFor(":/permanentDelete", () => new HttpResponseMessage(refusal));
+
+        await CreateConverter().ToPdfAsync(Document, "a.docx");
+
+        Assert.EndsWith(":/permanentDelete", _graph.Requests[^2].Uri.AbsoluteUri, StringComparison.Ordinal);
         Assert.Equal(HttpMethod.Delete, _graph.Requests[^1].Method);
+        Assert.Matches(@"/root:/E2e4\.Office\.Reflow/[0-9a-f]{32}$", _graph.Requests[^1].Uri.AbsoluteUri);
+        Assert.Empty(_waits);
+    }
+
+    [Fact]
+    public async Task ToPdf_DoesNotFallBackWhenTheFolderIsAlreadyGone()
+    {
+        _graph.Enqueue(HttpMethod.Get, PdfResponse);
+        _graph.EnqueueFor(":/permanentDelete", () => new HttpResponseMessage(HttpStatusCode.NotFound));
+
+        await CreateConverter().ToPdfAsync(Document, "a.docx");
+
+        Assert.DoesNotContain(_graph.Requests, r => r.Method == HttpMethod.Delete);
     }
 
     [Fact]

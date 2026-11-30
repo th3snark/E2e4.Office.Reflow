@@ -54,5 +54,7 @@ page; fields in the body keep their stored results.** That explains why `NUMPAGE
 The second pass therefore only needs to fix body fields: TOC, `PAGEREF`, and `NUMPAGES`/`SECTIONPAGES`/`PAGE` when they sit in the
 body.
 
-Not checked: whether each job folder was really deleted from OneDrive (the delete call returned without error, but the drive was not
-listed afterwards).
+Checked afterwards (30-Nov-2026): each job folder was deleted. A listing of the OneDrive showed the `E2e4.Office.Reflow` folder empty.
+The spike's deletes were ordinary `DELETE`s, though, which move an item to the recycle bin rather than erase it, so the spike
+documents stayed there. Job folders are now deleted with `permanentDelete` (see `docs/architecture.md`, "Where a document is, and for
+how long").

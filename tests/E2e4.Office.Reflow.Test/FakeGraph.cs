@@ -29,6 +29,7 @@ internal sealed record ReceivedRequest(HttpMethod Method, Uri Uri, string? Autho
 internal sealed class FakeGraphHandler : HttpMessageHandler
 {
     private readonly Dictionary<HttpMethod, Queue<Func<HttpResponseMessage>>> _responses = [];
+    private readonly Dictionary<string, Queue<Func<HttpResponseMessage>>> _responsesByEnding = [];
 
     public List<ReceivedRequest> Requests { get; } = [];
 
@@ -42,11 +43,29 @@ internal sealed class FakeGraphHandler : HttpMessageHandler
         queue.Enqueue(response);
     }
 
+    /// <summary>Queues a response for requests whose URI ends with <paramref name="uriEnding"/>, ahead of those queued by method.</summary>
+    public void EnqueueFor(string uriEnding, Func<HttpResponseMessage> response)
+    {
+        if (!_responsesByEnding.TryGetValue(uriEnding, out Queue<Func<HttpResponseMessage>>? queue))
+        {
+            queue = new Queue<Func<HttpResponseMessage>>();
+            _responsesByEnding[uriEnding] = queue;
+        }
+        queue.Enqueue(response);
+    }
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         byte[]? body = request.Content == null ? null : await request.Content.ReadAsByteArrayAsync(cancellationToken);
         string? session = request.Headers.TryGetValues("workbook-session-id", out IEnumerable<string>? values) ? values.Single() : null;
         Requests.Add(new ReceivedRequest(request.Method, request.RequestUri!, request.Headers.Authorization?.ToString(), body, session));
+        foreach (KeyValuePair<string, Queue<Func<HttpResponseMessage>>> byEnding in _responsesByEnding)
+        {
+            if (byEnding.Value.Count > 0 && request.RequestUri!.AbsoluteUri.EndsWith(byEnding.Key, StringComparison.Ordinal))
+            {
+                return byEnding.Value.Dequeue()();
+            }
+        }
         return _responses.TryGetValue(request.Method, out Queue<Func<HttpResponseMessage>>? queue) && queue.Count > 0
             ? queue.Dequeue()()
             : new HttpResponseMessage(HttpStatusCode.OK);

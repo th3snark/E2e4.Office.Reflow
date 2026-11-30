@@ -75,7 +75,11 @@ public sealed class ExcelRecalculatorTest : IDisposable
                 Assert.Equal(HttpMethod.Get, download.Method);
                 Assert.EndsWith("/Book%201.xlsx:/content", download.Uri.AbsoluteUri, StringComparison.Ordinal);
             },
-            delete => Assert.Equal(HttpMethod.Delete, delete.Method));
+            delete =>
+            {
+                Assert.Equal(HttpMethod.Post, delete.Method);
+                Assert.Matches(@"/root:/E2e4\.Office\.Reflow/[0-9a-f]{32}:/permanentDelete$", delete.Uri.AbsoluteUri);
+            });
     }
 
     [Fact]
@@ -89,7 +93,7 @@ public sealed class ExcelRecalculatorTest : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
         Assert.Contains(_graph.Requests, r => r.Uri.AbsoluteUri.EndsWith("/workbook/closeSession", StringComparison.Ordinal) && r.WorkbookSession == "session-2");
         Assert.DoesNotContain(_graph.Requests, r => r.Method == HttpMethod.Get);
-        Assert.Equal(HttpMethod.Delete, _graph.Requests[^1].Method);
+        Assert.EndsWith(":/permanentDelete", _graph.Requests[^1].Uri.AbsoluteUri, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -98,7 +102,7 @@ public sealed class ExcelRecalculatorTest : IDisposable
         _graph.Enqueue(HttpMethod.Post, () => new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("{}", Encoding.UTF8, "application/json") });
 
         await Assert.ThrowsAsync<ReflowException>(() => CreateRecalculator().RecalculateAsync(Workbook, "a.xlsx"));
-        Assert.Equal(HttpMethod.Delete, _graph.Requests[^1].Method);
+        Assert.EndsWith(":/permanentDelete", _graph.Requests[^1].Uri.AbsoluteUri, StringComparison.Ordinal);
     }
 
     private static HttpResponseMessage Locked()
@@ -115,9 +119,9 @@ public sealed class ExcelRecalculatorTest : IDisposable
     {
         EnqueueSession("session-1");
         _graph.Enqueue(HttpMethod.Get, () => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Recalculated) });
-        _graph.Enqueue(HttpMethod.Delete, Locked);
-        _graph.Enqueue(HttpMethod.Delete, Locked);
-        _graph.Enqueue(HttpMethod.Delete, () => new HttpResponseMessage(HttpStatusCode.NoContent));
+        _graph.EnqueueFor(":/permanentDelete", Locked);
+        _graph.EnqueueFor(":/permanentDelete", Locked);
+        _graph.EnqueueFor(":/permanentDelete", () => new HttpResponseMessage(HttpStatusCode.NoContent));
         List<TimeSpan> waits = [];
 
         byte[] result = await new ExcelRecalculator(_http, new FakeCredential(), null, (wait, _) =>
@@ -127,7 +131,7 @@ public sealed class ExcelRecalculatorTest : IDisposable
         }).RecalculateAsync(Workbook, "a.xlsx");
 
         Assert.Equal(Recalculated, result);
-        Assert.Equal(3, _graph.Requests.Count(r => r.Method == HttpMethod.Delete));
+        Assert.Equal(3, _graph.Requests.Count(r => r.Uri.AbsoluteUri.EndsWith(":/permanentDelete", StringComparison.Ordinal)));
         Assert.Equal([TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)], waits);
     }
 
@@ -138,12 +142,12 @@ public sealed class ExcelRecalculatorTest : IDisposable
         _graph.Enqueue(HttpMethod.Get, () => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Recalculated) });
         for (int i = 0; i < 10; i++)
         {
-            _graph.Enqueue(HttpMethod.Delete, Locked);
+            _graph.EnqueueFor(":/permanentDelete", Locked);
         }
 
         byte[] result = await CreateRecalculator().RecalculateAsync(Workbook, "a.xlsx");
 
         Assert.Equal(Recalculated, result);
-        Assert.Equal(6, _graph.Requests.Count(r => r.Method == HttpMethod.Delete));
+        Assert.Equal(6, _graph.Requests.Count(r => r.Uri.AbsoluteUri.EndsWith(":/permanentDelete", StringComparison.Ordinal)));
     }
 }

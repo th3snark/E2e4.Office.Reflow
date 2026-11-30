@@ -54,8 +54,8 @@ public sealed class GraphJobCleanerTest : IDisposable
         Assert.StartsWith("https://graph.microsoft.com/v1.0/drives/d1/root:/Jobs:/children?", _graph.Requests[0].Uri.AbsoluteUri, StringComparison.Ordinal);
         Assert.Equal(nextLink, _graph.Requests[1].Uri.OriginalString);
         Assert.Equal(
-            ["https://graph.microsoft.com/v1.0/drives/d1/root:/Jobs/old1", "https://graph.microsoft.com/v1.0/drives/d1/root:/Jobs/old2"],
-            _graph.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => r.Uri.AbsoluteUri));
+            ["https://graph.microsoft.com/v1.0/drives/d1/root:/Jobs/old1:/permanentDelete", "https://graph.microsoft.com/v1.0/drives/d1/root:/Jobs/old2:/permanentDelete"],
+            _graph.Requests.Where(r => r.Method == HttpMethod.Post).Select(r => r.Uri.AbsoluteUri));
     }
 
     [Fact]

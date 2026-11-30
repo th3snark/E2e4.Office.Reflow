@@ -304,6 +304,11 @@ The service is capped at 2 instances (and each takes up to 4 messages at a time)
 | Caller's OneDrive, `E2e4.Office.Reflow/{guid}/` | The workbook during a recalc (and every file in in-process runs of the demo or the desktop app) | Deleted when the job ends. The timer only cleans the SharePoint drive, which is the only drive the host can see as itself, so a folder left in a user's OneDrive by a crash stays until the user deletes it. |
 | Application Insights | Job ids, operations, outcomes and errors (the host logs no document content) | The workspace's retention |
 
+Job folders are deleted with Graph's `permanentDelete`, so they skip the recycle bin; an ordinary `DELETE` moves an item there, and
+it would stay for up to 93 days. Graph documents `permanentDelete` as needing `Files.ReadWrite` (delegated) or `Files.ReadWrite.All` or
+`Sites.ReadWrite.All` (application). If it is refused (403, 400, 405 or 501), the folder is deleted the ordinary way instead, and goes
+to the drive's recycle bin.
+
 Everything is in one tenant and, for the Azure parts, one region (UK South): the storage account, the function app and the logs.
 
 ## Security model in brief
