@@ -6,8 +6,10 @@ project does and its status.
 ## Overview
 
 `E2e4.Office.Reflow` works out the layout-dependent parts of Office documents (PDF output, TOC and `PAGEREF` page numbers, Excel
-recalculation) through Microsoft Graph. It is a private experiment: nothing is published to NuGet. The host is deployed to
-`rg-e2e4-office-reflow` (UK South) as `func-e2e4-office-reflow`.
+recalculation) through Microsoft Graph. The core library is published to nuget.org as `E2e4.Office.Reflow` (MIT, targets net8.0,
+net10.0 and net11.0); the host, demo, desktop app and examples are not packaged. The repository is meant to be public: never name the
+owner's Azure resources, tenant, site or drive in anything committed (the real names live only in the gitignored
+`infra/main.parameters.json`).
 
 ## Layout
 
@@ -77,14 +79,22 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   `apiClientId`. Those values go in `infra/main.parameters.json` (gitignored; template `main.parameters.example.json`), which every
   redeployment must pass, or the drive and API settings are blanked. Names that the code also uses (the `reflow-jobs` container and
   queue) must stay in step. Check with `az bicep build --file infra/main.bicep` and `az bicep lint --file infra/main.bicep`.
+- `docs/getting-started.md` is the user guide (app registration, library use, examples, hosting). `README.md` is also the package page
+  on nuget.org. `LICENSE` (MIT), `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `.github/FUNDING.yml` and the issue and PR
+  templates follow E2e4.OpenXml.Wrappers, as do `.github/workflows/publish.yml`, `codeql.yml` and `eng/Check-Version.ps1`.
 - `docs/architecture.md` describes the components and each operation's end-to-end flow (Mermaid diagrams). Keep it in step when
   the flow, limits, retention or identities change.
 - Still to come: an integration-test project that only runs when a test tenant is configured.
 
 ## Rules
 
-- Commit and push straight to `master`. There are no PRs, no branch protection and no release workflow until the project is judged
-  worth keeping.
+- Commit and push straight to `master`; there are no PRs.
+- Releases: bump `<Version>` in `src/E2e4.Office.Reflow/E2e4.Office.Reflow.csproj`, add the `CHANGELOG.md` section, then a `vX.Y.Z`
+  tag runs `.github/workflows/publish.yml` (CodeQL, tests, pack, Trusted Publishing behind the `nuget` environment). Never create
+  or push a release tag unless the user says so: nuget.org cannot delete a version, only unlist it. The README is also the package
+  page on nuget.org (the `PackReadme` target makes its links absolute), so keep it an overview.
+- Error messages a hosted caller sees go through `Jobs/JobError`: Reflow's own messages pass, a Graph refusal gives only its status
+  and `error.code` (`ReflowException.GraphErrorCode`), never Graph's answer.
 - Never create, change or delete Azure or Entra resources, grant consent, or deploy without the user's explicit go-ahead for that action.
 - Never commit secrets, tenant-specific ids, tokens or documents with real content. `local.settings.json` is ignored;
   `local.settings.example.json` is its template. The demo takes ids from arguments or the
@@ -101,7 +111,10 @@ recalculation) through Microsoft Graph. It is a private experiment: nothing is p
   (IDE0049, checked in CI), `string.Format(CultureInfo.InvariantCulture, ...)` for messages, and file-scoped namespaces.
 - `.editorconfig` and `.gitattributes` are the shared E2e4 copies: CRLF in the working tree, LF in the repo. Editor tools may write LF,
   so `dotnet format whitespace` must pass before committing.
-- CI runs on `ubuntu-latest` only, to save private-repo minutes. The desktop app cannot build there, so CI uses
+- The library multi-targets net11.0, net10.0 and net8.0 (it clears the `TargetFramework` that `Directory.Build.props` sets), and so
+  does the test project; the host's tests compile on net11.0 only (a conditional `Compile Remove` in the test csproj). Use no API newer
+  than .NET 8 in the library without an `#if`.
+- CI runs on `ubuntu-latest`. The desktop app cannot build there, so CI uses
   `E2e4.Office.Reflow.Ci.slnf` (every project but the desktop app). Add any new non-Windows project to that filter as well as the `.slnx`.
 
 ## Build and test

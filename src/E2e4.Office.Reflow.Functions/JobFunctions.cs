@@ -122,13 +122,10 @@ public sealed partial class JobFunctions
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            //A ReflowException says what Graph refused, which the caller can act on; anything else is for the logs.
-            string message = e switch
-            {
-                ReflowException => e.Message,
-                AuthenticationFailedException => "The sign-in could not be exchanged for Microsoft Graph access on your behalf.",
-                _ => "The job failed unexpectedly; the function app's logs have the details.",
-            };
+            //JobError says what the caller can act on without quoting Graph's answer; the rest is for the logs.
+            string message = e is AuthenticationFailedException
+                ? "The sign-in could not be exchanged for Microsoft Graph access on your behalf."
+                : JobError.ForCaller(e);
             status = status with { State = JobState.Failed, Updated = _time.GetUtcNow(), Error = message };
             LogRecalcFailed(e, status.Id);
         }

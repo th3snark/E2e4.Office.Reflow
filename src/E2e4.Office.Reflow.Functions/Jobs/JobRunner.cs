@@ -72,7 +72,7 @@ public sealed partial class JobRunner
         catch (Exception e) when (e is not OperationCanceledException)
         {
             bool retry = attempt < _maximumAttempts && IsWorthRetrying(e);
-            string error = e is ReflowException ? e.Message : "The job failed unexpectedly; the function app's logs have the details.";
+            string error = JobError.ForCaller(e);
             await _store.SetStatusAsync(status with { State = retry ? JobState.Queued : JobState.Failed, Updated = _time.GetUtcNow(), Error = error },
                 CancellationToken.None).ConfigureAwait(false);
             LogFailed(e, id, status.Operation, attempt, retry);

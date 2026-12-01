@@ -1,9 +1,6 @@
 <Project>
 
   <PropertyGroup>
-    <Company>E2e4</Company>
-    <Authors>th3snark</Authors>
-    <Copyright>Copyright &#169; 2026 GitHub: th3snark (E2e4)</Copyright>
     <TargetFramework>net11.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
@@ -13,8 +10,28 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
-    <!-- Nothing here is published to NuGet. -->
+    <Deterministic>true</Deterministic>
+    <!-- Only the core library (src/E2e4.Office.Reflow) is published to NuGet; it sets IsPackable itself. -->
     <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- Assembly and package identity. These become the assembly attributes (company, product, copyright, neutral language). -->
+  <PropertyGroup>
+    <Company>E2e4</Company>
+    <Authors>E2e4</Authors>
+    <!-- A fixed year: the copyright year of a release should not change just because it was built later. -->
+    <Copyright>Copyright © 2026 GitHub: th3snark (E2e4). Licensed under the MIT License.</Copyright>
+    <NeutralLanguage>en</NeutralLanguage>
+  </PropertyGroup>
+
+  <!-- Repository, license and source link information for what is packed. -->
+  <PropertyGroup>
+    <RepositoryUrl>https://github.com/th3snark/E2e4.Office.Reflow</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/th3snark/E2e4.Office.Reflow</PackageProjectUrl>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
   </PropertyGroup>
 
   <!-- Normalises source paths in the PDBs on GitHub Actions so builds are reproducible. -->

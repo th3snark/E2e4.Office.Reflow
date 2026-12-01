@@ -1,7 +1,8 @@
 # Architecture
 
 How E2e4.Office.Reflow is put together, what each part is for, and what happens to a document from the moment it leaves the client
-machine until the finished file comes back. `README.md` covers how to run and deploy it.
+machine until the finished file comes back. [`getting-started.md`](getting-started.md) covers using the library, and `README.md`
+covers running and deploying the service.
 
 ## The problem it solves
 
@@ -22,7 +23,7 @@ flowchart LR
         Desktop["Reflow desktop app<br/>(WinUI 3)"]
     end
 
-    subgraph Azure["Azure: resource group rg-e2e4-office-reflow"]
+    subgraph Azure["Azure: one resource group"]
         direction TB
         Func["Function app<br/>(Flex Consumption)<br/>SubmitJob · GetJob · GetJobResult<br/>ProcessJob · CleanUp"]
         subgraph Storage["Storage account (shared keys off)"]
@@ -289,6 +290,9 @@ Failures are handled at two levels:
   or a file that is not a Word document fails the job at once, because trying again would not help. A `5xx` or an unexpected error
   throws the message back to the queue. On the last attempt the job is marked `failed`, so it never sits in the poison queue looking
   as if it were still waiting. Recalc is not retried: it runs once in the request.
+- **What the caller is told.** A failed job's `error` passes on Reflow's own messages (a file too large, say), but for a Graph refusal
+  gives only the status and Graph's error code (`JobError`), as Graph's answer holds request ids and can name paths in the host's
+  drive. The full message is logged with the exception.
 
 The service is capped at 2 instances (and each takes up to 4 messages at a time) so that Graph does not throttle it.
 
@@ -309,7 +313,8 @@ it would stay for up to 93 days. Graph documents `permanentDelete` as needing `F
 `Sites.ReadWrite.All` (application). If it is refused (403, 400, 405 or 501), the folder is deleted the ordinary way instead, and goes
 to the drive's recycle bin.
 
-Everything is in one tenant and, for the Azure parts, one region (UK South): the storage account, the function app and the logs.
+Everything is in one tenant and, for the Azure parts, one region (the resource group's): the storage account, the function app and
+the logs.
 
 ## Security model in brief
 

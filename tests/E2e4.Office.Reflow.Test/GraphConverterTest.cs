@@ -93,6 +93,7 @@ public sealed class GraphConverterTest : IDisposable
         ReflowException exception = await Assert.ThrowsAsync<ReflowException>(() => CreateConverter().ToPdfAsync(Document, "a.docx"));
 
         Assert.Equal(HttpStatusCode.NotAcceptable, exception.StatusCode);
+        Assert.Equal("notSupported", exception.GraphErrorCode);
         Assert.Contains("notSupported", exception.Message, StringComparison.Ordinal);
         Assert.EndsWith(":/permanentDelete", _graph.Requests[^1].Uri.AbsoluteUri, StringComparison.Ordinal);
     }
@@ -158,6 +159,7 @@ public sealed class GraphConverterTest : IDisposable
             () => CreateConverter(new GraphOptions { MaximumRetries = 2, DefaultRetryDelay = TimeSpan.FromSeconds(1) }).ToPdfAsync(Document, "a.docx"));
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, exception.StatusCode);
+        Assert.Null(exception.GraphErrorCode);
         Assert.Equal([TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)], _waits);
     }
 }

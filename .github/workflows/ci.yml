@@ -14,14 +14,20 @@ concurrency:
 
 jobs:
   test:
-    # Linux only: private-repo minutes count double on Windows, and nothing here needs Windows.
+    # Linux: nothing here needs Windows (the desktop app is left out, below).
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0  # the version check compares with the release tags
+      # The library and its tests target .NET 8, 10 and 11.
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
-          dotnet-version: 11.0.x
+          dotnet-version: |
+            8.0.x
+            10.0.x
+            11.0.x
           cache: true
           cache-dependency-path: Directory.Packages.props
       # The solution filter leaves out the WinUI desktop app, which only builds on Windows.
@@ -31,6 +37,11 @@ jobs:
         run: dotnet format style E2e4.Office.Reflow.Ci.slnf --verify-no-changes --diagnostics IDE0049 --severity warn
       - name: Test
         run: dotnet test E2e4.Office.Reflow.Ci.slnf --configuration Release
+      - name: Pack the library
+        run: dotnet pack src/E2e4.Office.Reflow/E2e4.Office.Reflow.csproj --configuration Release --output artifacts
+      - name: Check the version
+        shell: pwsh
+        run: eng/Check-Version.ps1 -Package artifacts
       - name: Check the Bicep
         run: |
           az bicep install

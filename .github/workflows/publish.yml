@@ -1,0 +1,78 @@
+name: Publish
+
+# Publishes E2e4.Office.Reflow to nuget.org when a version tag is pushed, e.g. `git tag v0.1.0 && git push origin v0.1.0`.
+# The version comes from <Version> in src/E2e4.Office.Reflow/E2e4.Office.Reflow.csproj; the tag must be v<Version> (eng/Check-Version.ps1).
+# Only push a tag when the owner says so. Uses nuget.org Trusted Publishing: no API key is stored. The policy on nuget.org must name this workflow file (publish.yml).
+on:
+  push:
+    tags: [ 'v*' ]
+  # A manual run (workflow_dispatch) only checks that nuget.org still accepts this repository (Trusted Publishing login); it never packs or pushes.
+  workflow_dispatch:
+
+jobs:
+  codeql:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/codeql.yml
+    permissions:
+      contents: read
+      security-events: write
+
+  publish:
+    needs: codeql
+    # A release needs a clean CodeQL scan. A manual run has no scan, and without !cancelled() a skipped job would skip this one too.
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.codeql.result == 'success') }}
+    environment: nuget  # waits for the owner's approval before the job (and so the nuget.org login) runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write  # lets the job request a GitHub OIDC token for nuget.org
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0  # the version check compares with the release tags
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Check the tag is the version of the build
+        if: github.event_name == 'push'
+        shell: pwsh
+        run: eng/Check-Version.ps1 -Tag $env:GITHUB_REF_NAME
+      - name: Check the version is not on nuget.org yet
+        if: github.event_name == 'push'
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1).ToLowerInvariant()
+          try { $published = (Invoke-RestMethod https://api.nuget.org/v3-flatcontainer/e2e4.office.reflow/index.json).versions }
+          catch { if ($_.Exception.Response.StatusCode.value__ -eq 404) { $published = @() } else { throw } }
+          if ($published -contains $version) {
+            Write-Host "::error::E2e4.Office.Reflow $version is already on nuget.org; bump <Version> in src/E2e4.Office.Reflow/E2e4.Office.Reflow.csproj."
+            exit 1
+          }
+      # The solution filter leaves out the WinUI desktop app, which only builds on Windows.
+      - name: Test
+        if: github.event_name == 'push'
+        run: dotnet test E2e4.Office.Reflow.Ci.slnf --configuration Release
+      - name: Pack
+        if: github.event_name == 'push'
+        run: dotnet pack src/E2e4.Office.Reflow/E2e4.Office.Reflow.csproj --configuration Release --output artifacts
+      - name: Check the package version
+        if: github.event_name == 'push'
+        shell: pwsh
+        run: eng/Check-Version.ps1 -Tag $env:GITHUB_REF_NAME -Package artifacts
+      # Request the temporary key last: it is valid for one hour.
+      - name: NuGet login (OIDC to a temporary API key)
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+      - name: Report the login check
+        if: github.event_name == 'workflow_dispatch'
+        run: echo "Trusted Publishing login succeeded for ${GITHUB_REPOSITORY}; nothing was packed or pushed."
+      # Pushing the .nupkg also pushes the .snupkg symbol package beside it.
+      - name: NuGet push
+        if: github.event_name == 'push'
+        run: dotnet nuget push artifacts/*.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json

@@ -15,9 +15,22 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- The library is tested on every framework the package targets; the Functions host (net11.0 only) on net11.0. -->
+  <PropertyGroup>
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>net11.0;net10.0;net8.0</TargetFrameworks>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\E2e4.Office.Reflow\E2e4.Office.Reflow.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
     <ProjectReference Include="..\..\src\E2e4.Office.Reflow.Functions\E2e4.Office.Reflow.Functions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
+    <Compile Remove="JobRequestTest.cs;JobRunnerTest.cs;MemoryJobStore.cs;RecalcSubmitTest.cs;UserTokenValidatorTest.cs" />
   </ItemGroup>
 
 </Project>

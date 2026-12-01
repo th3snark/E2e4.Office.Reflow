@@ -1,8 +1,23 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <!-- Directory.Build.props sets net11.0 for every project; the package also targets the LTS releases. -->
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>net11.0;net10.0;net8.0</TargetFrameworks>
+    <IsPackable>true</IsPackable>
+    <PackageId>E2e4.Office.Reflow</PackageId>
+    <!-- The one source of the version: the package, the assembly and file versions and the release tag (v<Version>) all follow it.
+         eng/Check-Version.ps1 checks this in CI and when publishing. A prerelease is written 0.2.0-preview.1. -->
+    <Version>0.1.0</Version>
     <Product>E2e4 Office Reflow</Product>
-    <Description>Layout-dependent results for Office documents through Microsoft Graph: PDF conversion, TOC and PAGEREF write-back, and Excel recalculation.</Description>
+    <Title>E2e4 Office Reflow</Title>
+    <AssemblyTitle>E2e4 Office Reflow</AssemblyTitle>
+    <Description>Fills in the layout-dependent parts of Office documents through Microsoft Graph, with no Office installed: TOC, PAGEREF, PAGE, NUMPAGES and INDEX page numbers in Word documents, PDF conversion, and Excel recalculation.</Description>
+    <PackageTags>office;word;excel;docx;xlsx;pdf;microsoft-graph;toc;pageref;index;openxml</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>
 
   <ItemGroup>
@@ -14,5 +29,28 @@
   <ItemGroup>
     <InternalsVisibleTo Include="E2e4.Office.Reflow.Test" />
   </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\assets\icon.png" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+  <!-- nuget.org renders neither raw HTML nor relative paths, and shows images only from allowed hosts (raw.githubusercontent.com is one).
+       The packed README is a copy whose icon <img> is a Markdown image on a raw URL pinned to the release tag, and whose repo-relative links are
+       absolute links to that tag (GitHub keeps the original). The same target as in E2e4.OpenXml.Wrappers. -->
+  <Target Name="PackReadme" BeforeTargets="_GetPackageFiles;GenerateNuspec">
+    <PropertyGroup>
+      <RepoBlob>https://github.com/th3snark/E2e4.Office.Reflow/blob/v$(Version)/</RepoBlob>
+      <RepoRaw>https://raw.githubusercontent.com/th3snark/E2e4.Office.Reflow/v$(Version)/</RepoRaw>
+      <PackedReadme>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)nuget/README.md</PackedReadme>
+      <PackedReadmeText>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../../README.md'))</PackedReadmeText>
+      <PackedReadmeText>$([System.Text.RegularExpressions.Regex]::Replace('$(PackedReadmeText)', '(?m)^&lt;img src="([^"]+)" alt="([^"]*)"[^
+]*', '![$2]($(RepoRaw)$1)'))</PackedReadmeText>
+      <PackedReadmeText>$([System.Text.RegularExpressions.Regex]::Replace('$(PackedReadmeText)', '\]\((?!https?:|#)([^)]+)\)', ']($(RepoBlob)$1)'))</PackedReadmeText>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(PackedReadme)" Lines="$([MSBuild]::Escape('$(PackedReadmeText)'))" Overwrite="true" />
+    <ItemGroup>
+      <None Include="$(PackedReadme)" Pack="true" PackagePath="\" />
+    </ItemGroup>
+  </Target>
 
 </Project>

@@ -59,6 +59,31 @@ public sealed class JobRunnerTest
     }
 
     [Fact]
+    public async Task Run_GivesTheCallerGraphsStatusAndCodeButNotItsAnswer()
+    {
+        await QueueJobAsync();
+        _operations.Result = () => throw new ReflowException(
+            "Microsoft Graph could not upload the document: 404 Not Found. {\"error\":{\"code\":\"itemNotFound\",\"message\":\"E2e4.Office.Reflow/secret-folder\",\"innerError\":{\"request-id\":\"abc\"}}}",
+            HttpStatusCode.NotFound, "itemNotFound");
+
+        await CreateRunner().RunAsync(Id, 1, CancellationToken.None);
+
+        string? error = _store.Statuses[Id].Error;
+        Assert.Equal("Microsoft Graph refused a step: 404 itemNotFound. The function app's logs have the details.", error);
+    }
+
+    [Fact]
+    public async Task Run_PassesOnReflowsOwnMessages()
+    {
+        await QueueJobAsync();
+        _operations.Result = () => throw new ReflowException("report.docx is 3.0 MB; Microsoft Graph converts Word documents of up to 2 MB.");
+
+        await CreateRunner().RunAsync(Id, 1, CancellationToken.None);
+
+        Assert.Equal("report.docx is 3.0 MB; Microsoft Graph converts Word documents of up to 2 MB.", _store.Statuses[Id].Error);
+    }
+
+    [Fact]
     public async Task Run_ThrowsBackToTheQueueForAnUnexpectedErrorBeforeTheLastAttempt()
     {
         await QueueJobAsync();

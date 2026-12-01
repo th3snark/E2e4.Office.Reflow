@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text.Json;
 
 using Azure.Core;
 
@@ -157,11 +158,32 @@ internal sealed class GraphDrive
         }
 
         string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        string? code = ErrorCode(body);
         if (body.Length > 500)
         {
             body = body[..500];
         }
         throw new ReflowException(string.Format(CultureInfo.InvariantCulture,
-            "Microsoft Graph could not {0}: {1} {2}. {3}", action, (int)response.StatusCode, response.ReasonPhrase, body), response.StatusCode);
+            "Microsoft Graph could not {0}: {1} {2}. {3}", action, (int)response.StatusCode, response.ReasonPhrase, body), response.StatusCode, code);
+    }
+
+    /// <summary>The <c>error.code</c> of a Graph error answer, or null when the body is not one.</summary>
+    internal static string? ErrorCode(string body)
+    {
+        try
+        {
+            using JsonDocument json = JsonDocument.Parse(body);
+            return json.RootElement.ValueKind == JsonValueKind.Object
+                && json.RootElement.TryGetProperty("error", out JsonElement error)
+                && error.ValueKind == JsonValueKind.Object
+                && error.TryGetProperty("code", out JsonElement code)
+                && code.ValueKind == JsonValueKind.String
+                ? code.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 }

@@ -31,6 +31,20 @@ public class ReflowException : Exception
         StatusCode = statusCode;
     }
 
+    /// <summary>Creates an exception for a failed Graph request, with the error code from Graph's answer.</summary>
+    public ReflowException(string message, HttpStatusCode statusCode, string? graphErrorCode)
+        : base(message)
+    {
+        StatusCode = statusCode;
+        GraphErrorCode = graphErrorCode;
+    }
+
     /// <summary>The HTTP status Graph returned, when the failure came from Graph.</summary>
     public HttpStatusCode? StatusCode { get; }
+
+    /// <summary>
+    /// The <c>error.code</c> of Graph's answer (such as <c>itemNotFound</c> or <c>accessDenied</c>), when the failure came from Graph
+    /// and the answer had one. Unlike <see cref="Exception.Message"/>, which quotes Graph's answer, it holds no request ids or paths.
+    /// </summary>
+    public string? GraphErrorCode { get; }
 }

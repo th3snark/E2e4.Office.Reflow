@@ -1,30 +1,33 @@
 // E2e4.Office.Reflow on Azure Functions (Flex Consumption), deployed into an existing resource group:
 //
-//   az group create --name rg-e2e4-office-reflow --location uksouth
-//   az deployment group what-if --resource-group rg-e2e4-office-reflow --template-file infra/main.bicep
-//   az deployment group create  --resource-group rg-e2e4-office-reflow --template-file infra/main.bicep
+//   az group create --name <resource-group> --location <region>
+//   az deployment group what-if --resource-group <resource-group> --template-file infra/main.bicep
+//   az deployment group create  --resource-group <resource-group> --template-file infra/main.bicep
 //
 // Everything signs in with the function app's system-assigned managed identity: no keys, connection strings or secrets. Graph access
 // is granted separately (infra/Grant-GraphSite.ps1), because it is a Graph permission, not an Azure resource.
+//
+// The function app and storage account names must be unique across Azure, so their defaults end in a hash of the resource group's id.
+// Once deployed, keep passing the same names (infra/main.parameters.json), or a redeployment creates new resources.
 
 targetScope = 'resourceGroup'
 
 @description('Where to put everything. Defaults to the resource group\'s region; it must offer Flex Consumption.')
 param location string = resourceGroup().location
 
-@description('The function app\'s name, which is also its host name (<name>.azurewebsites.net).')
-param functionAppName string = 'func-e2e4-office-reflow'
+@description('The function app\'s name, which is also its host name (<name>.azurewebsites.net). Unique across Azure.')
+param functionAppName string = 'func-reflow-${uniqueString(resourceGroup().id)}'
 
 @description('The storage account\'s name: 3 to 24 lowercase letters and digits, unique across Azure.')
 @minLength(3)
 @maxLength(24)
-param storageAccountName string = 'ste2e4officereflow'
+param storageAccountName string = 'streflow${uniqueString(resourceGroup().id)}'
 
 @description('The Application Insights resource\'s name.')
-param appInsightsName string = 'appi-e2e4-office-reflow'
+param appInsightsName string = 'appi-reflow'
 
 @description('The Log Analytics workspace behind Application Insights.')
-param logAnalyticsName string = 'log-e2e4-office-reflow'
+param logAnalyticsName string = 'log-reflow'
 
 @description('The drive Graph works in, as drives/{drive-id}: the document library of the site the identity is granted. Grant-GraphSite.ps1 prints it. Empty until then; jobs fail until it is set.')
 param graphDrive string = ''
@@ -261,6 +264,9 @@ resource metricsPublisher 'Microsoft.Authorization/roleAssignments@2022-04-01' =
     principalType: 'ServicePrincipal'
   }
 }
+
+@description('The function app\'s name, for func azure functionapp publish.')
+output functionAppName string = functionApp.name
 
 @description('The API\'s base URL, for the demo\'s --service.')
 output serviceUrl string = 'https://${functionApp.properties.defaultHostName}/api'
