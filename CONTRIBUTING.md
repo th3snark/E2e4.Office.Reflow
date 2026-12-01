@@ -44,10 +44,14 @@ The version has one source: `<Version>` in `src/E2e4.Office.Reflow/E2e4.Office.R
 `AssemblyVersion`, `FileVersion` and the release tag all follow it, and `eng/Check-Version.ps1` fails CI or the publish run when they
 disagree.
 
-1. Set `<Version>` (a prerelease is written `0.2.0-preview.1`) and rename `## [Unreleased]` in `CHANGELOG.md` to
-   `## [<Version>] - <date>`. Run `pwsh eng/Check-Version.ps1` locally if you like.
-2. Tag the commit `v<Version>` and push the tag. `publish.yml` runs CodeQL on the tagged code, and stops if it finds anything. Then,
-   after approval in the `nuget` environment, it checks the tag against `<Version>`, checks the version is not on nuget.org yet,
-   tests, packs and pushes.
+This is the standard E2e4 library release process, the same in every E2e4 library on nuget.org.
 
-nuget.org cannot delete a version, only unlist it, so only the maintainer pushes release tags.
+1. In a pull request, set `<Version>` (a prerelease is written `0.2.0-preview.1`) and turn `## [Unreleased]` in `CHANGELOG.md` into
+   `## [<Version>] - <date>`, with an empty `## [Unreleased]` above it. Run `pwsh eng/Check-Version.ps1` locally if you like.
+2. After it is merged, and only with the maintainer's go-ahead for that version, tag the merge commit `v<Version>` and push the tag.
+   `publish.yml` runs CodeQL on the tagged code, and stops if it finds anything. Then, after the maintainer's approval in the `nuget`
+   environment, it checks the tag against `<Version>`, checks the version is not on nuget.org yet, tests, packs and pushes.
+
+CodeQL runs there, and by hand (`gh workflow run codeql.yml --ref <branch>`) to check a branch before a release.
+
+nuget.org cannot delete a version, only unlist it, so a release tag is pushed only by the maintainer or on the maintainer's go-ahead.

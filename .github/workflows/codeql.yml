@@ -1,9 +1,11 @@
 name: CodeQL
 
-# Runs only as the first job of publish.yml, on the tagged code: nothing is scanned until a release, and a finding stops the release.
-# Uploading results needs code scanning, which is free on public repositories only.
+# Runs as the first job of publish.yml, on the tagged code, and a finding stops the release. It can also be run by hand
+# (`gh workflow run codeql.yml`) to check a branch before preparing a release. It does not run on pushes, pull requests or a schedule.
+# Uploading results needs code scanning, which is free on public repositories only. The same file is in every E2e4 library on nuget.org.
 on:
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read

@@ -89,9 +89,11 @@ owner's Azure resources, tenant, site or drive in anything committed (the real n
 ## Rules
 
 - Commit and push straight to `master`; there are no PRs.
-- Releases: bump `<Version>` in `src/E2e4.Office.Reflow/E2e4.Office.Reflow.csproj`, add the `CHANGELOG.md` section, then a `vX.Y.Z`
-  tag runs `.github/workflows/publish.yml` (CodeQL, tests, pack, Trusted Publishing behind the `nuget` environment). Never create
-  or push a release tag unless the user says so: nuget.org cannot delete a version, only unlist it. The README is also the package
+- Releases follow the standard E2e4 library release process in `CONTRIBUTING.md`: a pull request sets `<Version>` in
+  `src/E2e4.Office.Reflow/E2e4.Office.Reflow.csproj` and the `CHANGELOG.md` section (the one exception to committing straight to
+  `master`), then a `vX.Y.Z` tag on the merge commit runs `.github/workflows/publish.yml` (CodeQL, tests, pack, Trusted Publishing
+  behind the `nuget` environment). Never create or push a release tag without the user's go-ahead for that version: nuget.org cannot
+  delete a version, only unlist it. The README is also the package
   page on nuget.org (the `PackReadme` target makes its links absolute), so keep it an overview.
 - Error messages a hosted caller sees go through `Jobs/JobError`: Reflow's own messages pass, a Graph refusal gives only its status
   and `error.code` (`ReflowException.GraphErrorCode`), never Graph's answer.

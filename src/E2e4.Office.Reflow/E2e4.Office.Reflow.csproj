@@ -14,6 +14,7 @@
     <AssemblyTitle>E2e4 Office Reflow</AssemblyTitle>
     <Description>Fills in the layout-dependent parts of Office documents through Microsoft Graph, with no Office installed: TOC, PAGEREF, PAGE, NUMPAGES and INDEX page numbers in Word documents, PDF conversion, and Excel recalculation.</Description>
     <PackageTags>office;word;excel;docx;xlsx;pdf;microsoft-graph;toc;pageref;index;openxml</PackageTags>
+    <PackageReleaseNotes>See https://github.com/th3snark/E2e4.Office.Reflow/blob/master/CHANGELOG.md for what changed in each version.</PackageReleaseNotes>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <IncludeSymbols>true</IncludeSymbols>

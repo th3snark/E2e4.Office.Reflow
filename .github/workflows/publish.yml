@@ -2,7 +2,8 @@ name: Publish
 
 # Publishes E2e4.Office.Reflow to nuget.org when a version tag is pushed, e.g. `git tag v0.1.0 && git push origin v0.1.0`.
 # The version comes from <Version> in src/E2e4.Office.Reflow/E2e4.Office.Reflow.csproj; the tag must be v<Version> (eng/Check-Version.ps1).
-# Only push a tag when the owner says so. Uses nuget.org Trusted Publishing: no API key is stored. The policy on nuget.org must name this workflow file (publish.yml).
+# Only push a tag when the owner says so. Uses nuget.org Trusted Publishing: no API key is stored. The policy on nuget.org must name this
+# workflow file (publish.yml). The same workflow is in every E2e4 library on nuget.org; only the names, paths and runner differ.
 on:
   push:
     tags: [ 'v*' ]

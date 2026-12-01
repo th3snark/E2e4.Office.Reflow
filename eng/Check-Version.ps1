@@ -14,14 +14,15 @@
     - With -Tag: the tag must be <TagPrefix><Version> exactly.
     - With -Package: the .nupkg file name and its nuspec id and version must match.
 
-    Used by .github/workflows/ci.yml and publish.yml; it can be run locally the same way. The same script as in E2e4.OpenXml.Wrappers.
+    Used by .github/workflows/ci.yml and publish.yml; it can be run locally the same way. Every E2e4 library on nuget.org has this same
+    script; only the defaults of -Project and -TargetFramework differ.
 
 .EXAMPLE
     pwsh eng/Check-Version.ps1
 .EXAMPLE
     pwsh eng/Check-Version.ps1 -Package artifacts
 .EXAMPLE
-    pwsh eng/Check-Version.ps1 -Tag v0.1.0
+    pwsh eng/Check-Version.ps1 -Tag v1.2.3
 #>
 [CmdletBinding()]
 param(
@@ -31,7 +32,7 @@ param(
     [string] $TargetFramework = 'net11.0',
     # The prefix of this package's release tags.
     [string] $TagPrefix = 'v',
-    # The release tag being published, e.g. v0.1.0.
+    # The release tag being published, e.g. v1.2.3.
     [string] $Tag,
     # A .nupkg file, or a folder that holds exactly one.
     [string] $Package,
