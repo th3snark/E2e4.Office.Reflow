@@ -8,7 +8,7 @@
     <PackageId>E2e4.Office.Reflow</PackageId>
     <!-- The one source of the version: the package, the assembly and file versions and the release tag (v<Version>) all follow it.
          eng/Check-Version.ps1 checks this in CI and when publishing. A prerelease is written 0.2.0-preview.1. -->
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Product>E2e4 Office Reflow</Product>
     <Title>E2e4 Office Reflow</Title>
     <AssemblyTitle>E2e4 Office Reflow</AssemblyTitle>
