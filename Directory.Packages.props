@@ -2,6 +2,8 @@
 
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Lets a PackageVersion below raise a transitive dependency (the security pins at the end). -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,6 +22,14 @@
     <PackageVersion Include="PdfPig" Version="0.1.16" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
+  </ItemGroup>
+
+  <!-- Security pins for transitive dependencies (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89; fixed in 10.0.16). Azure.Core brings in
+       System.Text.Json on net8.0, and Microsoft.IdentityModel.Tokens brings in Microsoft.Bcl.Cryptography. Drop a pin once the
+       package that brings it in depends on a fixed version itself. -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
   </ItemGroup>
 
 </Project>

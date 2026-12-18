@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Security
+- On .NET 8 the package now depends on System.Text.Json 10.0.16 or later, which fixes two high-severity denial-of-service advisories
+  (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89) in the version Azure.Core brought in.
+
 ## [0.1.0] - 2026-12-01
 
 The first release on nuget.org.
