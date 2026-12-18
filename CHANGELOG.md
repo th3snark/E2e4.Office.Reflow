@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-18
+
+### Changed
+- Depends on E2e4.OpenXml.Wrappers 1.10.2 (was 1.10.0).
+
 ### Security
 - On .NET 8 the package now depends on System.Text.Json 10.0.16 or later, which fixes two high-severity denial-of-service advisories
   (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89) in the version Azure.Core brought in.
